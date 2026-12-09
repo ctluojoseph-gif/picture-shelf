@@ -1,64 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-
-type Status = {
-  viewerName: string;
-  source: "sample" | "drive";
-  connected: boolean;
-  email: string | null;
-  secrets: { clientId: boolean; clientSecret: boolean; appBaseUrl: boolean };
-  redirectUri: string | null;
-  bookCount: number;
-  scanned: number;
-};
-
-const NOTES: Record<string, string> = {
-  connected: "已經連上 Google 雲端硬碟。回到書架就會開始讀取書單。",
-  missing: "還沒有把三個密鑰設齊，所以還不能連接。",
-  denied: "你在 Google 那一頁按了取消。要使用雲端硬碟的書，需要再連接一次並允許查看檔案。",
-  state: "連線被中斷了。請再按一次連接。",
-  token: "Google 沒有換成授權。請確認重新導向網址和密鑰是否正確。",
-  norefresh: "Google 沒有給長期授權。請再連接一次；按鈕會要求重新同意。",
-};
+import Link from "./Link";
+import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_PLACEHOLDER, JAVASCRIPT_ORIGIN, clientIdReady } from "@/lib/config";
+import { useShelf } from "./session";
 
 export function SettingsScreen() {
-  const search = useSearchParams();
-  const [status, setStatus] = useState<Status | null>(null);
-  const [note, setNote] = useState("");
-  const flag = search.get("google");
-
-  async function reload() {
-    const response = await fetch("/api/google/status");
-    if (!response.ok) return;
-    setStatus((await response.json()) as Status);
-  }
-
-  useEffect(() => {
-    void reload();
-  }, []);
-
-  async function sync() {
-    setNote("正在讀取雲端硬碟…");
-    for (let step = 0; step < 80; step += 1) {
-      const response = await fetch("/api/catalog/sync", { method: "POST" });
-      const body = (await response.json().catch(() => null)) as { done?: boolean; message?: string } | null;
-      setNote(body?.message ?? "讀取時出錯");
-      if (!response.ok || body?.done) break;
-    }
-    await reload();
-  }
-
-  async function disconnect() {
-    await fetch("/api/google/disconnect", { method: "POST" });
-    setNote("已停止使用雲端硬碟，書架回到示範資料。");
-    await reload();
-  }
-
-  const redirect = status?.redirectUri ?? "https://你的應用網址/api/google/callback";
-
+  const shelf = useShelf();
+  const ready = clientIdReady();
   return (
     <main className="page settings">
       <header className="topbar">
@@ -66,49 +14,58 @@ export function SettingsScreen() {
           <span className="mark" aria-hidden />
           <span>
             <h1>設定</h1>
-            <p>{status?.viewerName ? `你好，${status.viewerName}` : "連接你的 Google 雲端硬碟"}</p>
+            <p>{shelf.demo ? "示範書架" : shelf.email ? `已登入 ${shelf.email}` : "連接 Google 雲端硬碟"}</p>
           </span>
         </Link>
       </header>
-      {flag && NOTES[flag] ? <div className="banner">{NOTES[flag]}</div> : null}
-      {note ? <div className="banner">{note}</div> : null}
+      {shelf.error ? <div className="banner">{shelf.error}</div> : null}
 
       <section className="card">
         <h2>雲端硬碟</h2>
-        {status?.connected ? (
-          <p className="ok">已連接{status.email ? `：${status.email}` : ""}。書單 {status.scanned} / {status.bookCount} 本已讀取檔案。這個應用只會讀取，不會修改、移動或刪除任何檔案。</p>
-        ) : (
-          <p>尚未連接。現在看到的是示範書架。</p>
-        )}
+        {shelf.demo ? <p>現在是示範書架。書名是範例，朗讀、繪本、學習單和影片也是示範檔。</p> : null}
+        {!shelf.demo && shelf.status === "ready" ? (
+          <p className="ok">已用 Google 帳號讀取雲端硬碟{shelf.email ? `：${shelf.email}` : ""}。這個書架只會讀取檔案，不會修改、移動或刪除。閱讀進度存在這個應用自己的隱藏資料夾。</p>
+        ) : null}
+        {shelf.status === "signin" ? <p>尚未登入。</p> : null}
         <p>
-          密鑰：用戶端 ID {mark(status?.secrets.clientId)}、用戶端密鑰 {mark(status?.secrets.clientSecret)}、應用網址 {mark(status?.secrets.appBaseUrl)}
+          用戶端 ID：{ready ? <span className="ok">已設定</span> : <span className="warn">尚未設定</span>}
+          {ready ? <span className="mono"> {GOOGLE_CLIENT_ID}</span> : null}
         </p>
-        <div className="top-actions" style={{ margin: "12px 0" }}>
-          <a className="solid" href="/api/google/start">連接 Google 雲端硬碟</a>
-          {status?.connected ? <button className="ghost" onClick={() => void sync()}>更新書單</button> : null}
-          {status?.connected ? <button className="ghost" onClick={() => void disconnect()}>停止連接</button> : null}
+        <div className="top-actions">
+          <button className="solid" onClick={() => void shelf.signInGoogle()} disabled={!ready}>用 Google 帳號開始</button>
+          <button className="ghost" onClick={() => void shelf.enterDemo()}>先看示範書架</button>
+          {shelf.status === "ready" ? <button className="ghost" onClick={shelf.signOut}>登出</button> : null}
         </div>
-        <p>重新導向網址（要一字不差貼到 Google）：</p>
-        <p className="mono">{redirect}</p>
       </section>
 
       <section className="card">
-        <h2>第一次連接：建立 Google 憑證</h2>
-        <p>只要做一次。同意畫面請維持「測試中」，並把自己的 Gmail 加進測試使用者。這個應用要求的範圍只有 <span className="mono">https://www.googleapis.com/auth/drive.readonly</span>（只讀）。</p>
+        {!ready ? <p className="warn">還沒有 Google 用戶端 ID，所以還不能登入你的雲端硬碟。下面做一次就好。</p> : <p className="ok">用戶端 ID 已放進這個網站。若登入失敗，核對下面的網址是否一字不差。</p>}
+        <h2>第一次使用：建立 Google 登入</h2>
+        <p>
+          只要做一次。同意畫面請維持「測試中」，並把 <span className="mono">ctluo.joseph@gmail.com</span> 加進測試使用者。
+          這個書架要的範圍是 <span className="mono">drive.readonly</span>（只讀雲端硬碟）和 <span className="mono">drive.appdata</span>（只把閱讀進度存在這個應用的隱藏資料夾）。
+          不需要用戶端密鑰。
+        </p>
         <ol>
           <li>用自己的 Google 帳號打開 <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud Console</a>。</li>
           <li>上方選專案，或按「新增專案」。名稱可以填「繪本書架」。</li>
           <li>左側「API 和服務」→「已啟用的 API 和服務」→「啟用 API 和服務」。搜尋「Google Drive API」，選它，按「啟用」。</li>
           <li>「API 和服務」→「OAuth 同意畫面」。使用者類型選「外部」，按建立。應用程式名稱填「繪本書架」。使用者支援電子郵件和開發人員聯絡資訊都填自己的 Gmail。儲存並繼續。</li>
-          <li>範圍那一頁可以先略過（連接時會要求 drive.readonly）。如果要自己加，新增範圍 <span className="mono">https://www.googleapis.com/auth/drive.readonly</span>。儲存並繼續。</li>
-          <li>測試使用者：按「新增使用者」，輸入自己的 Gmail，儲存。只有這份名單裡的帳號能完成授權。發布狀態維持「測試中」，不要按「發布正式版」。</li>
+          <li>範圍那一頁可以先略過。如果要自己加，新增 <span className="mono">https://www.googleapis.com/auth/drive.readonly</span> 和 <span className="mono">https://www.googleapis.com/auth/drive.appdata</span>。儲存並繼續。</li>
+          <li>測試使用者：按「新增使用者」，輸入 <span className="mono">ctluo.joseph@gmail.com</span>，儲存。發布狀態維持「測試中」，不要按「發布正式版」。</li>
           <li>「API 和服務」→「憑證」→「建立憑證」→「OAuth 用戶端 ID」。應用程式類型選「網頁應用程式」。名稱填「繪本書架」。</li>
-          <li>「已授權的重新導向 URI」按「新增 URI」，貼上上面那一行（以 https 開頭，結尾是 <span className="mono">/api/google/callback</span>，沒有多餘的斜線）。建立。</li>
-          <li>畫面上會出現用戶端 ID 和用戶端密鑰。在這個應用的密鑰設定填三個名字：<span className="mono">GOOGLE_CLIENT_ID</span>（用戶端 ID）、<span className="mono">GOOGLE_CLIENT_SECRET</span>（用戶端密鑰）、<span className="mono">APP_BASE_URL</span>（應用網址，例如 <span className="mono">https://picture-shelf.example</span>，不要加結尾斜線，也不要加路徑）。</li>
-          <li>密鑰存好後重新整理這一頁，按「連接 Google 雲端硬碟」，用測試使用者裡的那個 Gmail 登入，並允許查看雲端硬碟的檔案。</li>
-          <li>回到書架。書單會依兩個資料夾自動讀取：廖彩杏書單，以及另一個延伸書單。也可以在這裡按「更新書單」。</li>
+          <li>「已授權的 JavaScript 來源」按「新增 URI」，貼上 <span className="mono">{JAVASCRIPT_ORIGIN}</span>（只有這個網址，不要加 <span className="mono">/picture-shelf</span>，也不要加結尾斜線）。不要填用戶端密鑰。建立。</li>
+          <li>複製畫面上的用戶端 ID（結尾是 <span className="mono">.apps.googleusercontent.com</span>）。</li>
+          <li>打開 GitHub 儲存庫 ctluojoseph-gif/picture-shelf → Settings → Secrets and variables → Actions → Variables → New repository variable。名稱填 <span className="mono">NEXT_PUBLIC_GOOGLE_CLIENT_ID</span>，值貼上用戶端 ID。儲存。</li>
+          <li>到 Actions 分頁，打開「Deploy GitHub Pages」，按「Run workflow」。等它變成綠色。然後重新整理這個書架，按「用 Google 帳號開始」。</li>
         </ol>
-        <p className="warn">測試模式的授權大約 7 天會過期。過期後朗讀或繪本打不開時，回到這裡再按一次「連接 Google 雲端硬碟」即可。不要把用戶端密鑰貼到聊天或寫進檔案。</p>
+        <p className="warn">不要把用戶端 ID 以外的密碼貼到聊天或寫進檔案。測試模式的登入大約維持有效，若突然要再同意一次，回到這裡再按登入即可。</p>
+        {!ready ? <p>現在建置裡的用戶端 ID 是空白。畫面上用「{GOOGLE_CLIENT_PLACEHOLDER}」提醒這個位置還沒填。</p> : null}
+      </section>
+
+      <section className="card">
+        <h2>音檔和影片</h2>
+        <p>朗讀和影片由瀏覽器直接跟 Google 一段一段讀取，不會先把整部影片下載進這個網頁。若某部影片在 iPad 上播不起來，會改顯示 Google 的預覽畫面。</p>
       </section>
 
       <section className="card">
@@ -117,8 +74,4 @@ export function SettingsScreen() {
       </section>
     </main>
   );
-}
-
-function mark(on: boolean | undefined) {
-  return on ? "已設定" : "尚未設定";
 }

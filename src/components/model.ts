@@ -7,6 +7,7 @@ export type PresentedFile = {
   size: number | null;
   url: string;
   role: string;
+  httpHeaders?: Record<string, string>;
 };
 
 export type PresentedBook = {

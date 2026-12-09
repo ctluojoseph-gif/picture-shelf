@@ -209,7 +209,7 @@ export type ProgressRow = {
   updatedAt: string | null;
 };
 
-export type PresentedFile = MediaFile & { url: string };
+export type PresentedFile = MediaFile & { url: string; httpHeaders?: Record<string, string> };
 
 export type PresentedBook = {
   id: string;
@@ -229,15 +229,17 @@ export type PresentedBook = {
   extras: PresentedFile[];
 };
 
-function presentFile(file: MediaFile): PresentedFile {
-  const version = file.modifiedTime || (file.id.startsWith("s") ? "sample" : "1");
-  return { ...file, url: `/api/file/${encodeURIComponent(file.id)}?v=${encodeURIComponent(version)}` };
+export type MediaLink = { url: string; httpHeaders?: Record<string, string> };
+
+function presentFile(file: MediaFile, link: (file: MediaFile) => MediaLink): PresentedFile {
+  const resolved = link(file);
+  return { ...file, url: resolved.url, httpHeaders: resolved.httpHeaders };
 }
 
-export function presentBook(book: Book): PresentedBook {
+export function presentBook(book: Book, link: (file: MediaFile) => MediaLink, coverUrl: string | null): PresentedBook {
   const books = book.files.filter((file) => file.role === "book");
   const primary = pickPrimaryBook(book.files, book.title);
-  const coverToken = primary ? `${primary.id}:${primary.modifiedTime ?? "0"}` : book.scanned ? "sample" : "";
+  const present = (file: MediaFile) => presentFile(file, link);
   return {
     id: book.id,
     shelfId: book.shelfId,
@@ -247,15 +249,13 @@ export function presentBook(book: Book): PresentedBook {
     folderName: book.folderName,
     intro: book.intro,
     scanned: book.scanned,
-    coverUrl: book.scanned && (primary || book.files.some((file) => file.id.startsWith("sbook-")))
-      ? `/api/thumb/${encodeURIComponent(book.id)}?v=${encodeURIComponent(coverToken)}`
-      : null,
+    coverUrl: book.scanned ? coverUrl : null,
     folderUrl: `https://drive.google.com/drive/folders/${book.id}`,
-    book: primary ? presentFile(primary) : null,
-    audios: book.files.filter((file) => file.role === "audio").sort((a, b) => a.name.localeCompare(b.name)).map(presentFile),
-    worksheets: book.files.filter((file) => file.role === "worksheet").map(presentFile),
-    videos: book.files.filter((file) => file.role === "video").map(presentFile),
-    extras: books.filter((file) => file.id !== primary?.id).map(presentFile),
+    book: primary ? present(primary) : null,
+    audios: book.files.filter((file) => file.role === "audio").sort((a, b) => a.name.localeCompare(b.name)).map(present),
+    worksheets: book.files.filter((file) => file.role === "worksheet").map(present),
+    videos: book.files.filter((file) => file.role === "video").map(present),
+    extras: books.filter((file) => file.id !== primary?.id).map(present),
   };
 }
 

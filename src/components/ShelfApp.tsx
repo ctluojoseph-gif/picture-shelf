@@ -1,64 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import Link from "./Link";
+import { useRouter } from "@/lib/nav";
 import { usePlayer } from "./Player";
 import { useKid } from "./kid";
-import { buildQueue, hasActivity, type HomeData, type PresentedBook, type Progress } from "./model";
+import { useShelf } from "./session";
+import { buildQueue, hasActivity, type PresentedBook, type Progress } from "./model";
 
 export function ShelfApp() {
-  const [data, setData] = useState<HomeData | null>(null);
-  const [error, setError] = useState("");
+  const shelf = useShelf();
+  const data = shelf.home;
+  const error = shelf.error;
+  const syncNote = shelf.syncNote;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "read" | "unread" | "saved">("all");
   const [sort, setSort] = useState<"number" | "title" | "recent">("number");
-  const [syncNote, setSyncNote] = useState("");
   const { kid, setKid } = useKid();
   const player = usePlayer();
   const router = useRouter();
-
-  async function reload() {
-    const response = await fetch("/api/home");
-    if (!response.ok) throw new Error("load");
-    setData((await response.json()) as HomeData);
-  }
-
-  useEffect(() => {
-    let alive = true;
-    reload().catch(() => {
-      if (alive) setError("書架暫時讀不到，請再試一次。");
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!data?.needsSync) return;
-    let alive = true;
-    (async () => {
-      for (let step = 0; step < 80 && alive; step += 1) {
-        const response = await fetch("/api/catalog/sync", { method: "POST" });
-        const body = (await response.json().catch(() => null)) as { done?: boolean; message?: string } | null;
-        if (!alive) return;
-        setSyncNote(body?.message ?? "");
-        if (!response.ok || body?.done) break;
-      }
-      if (alive) {
-        try {
-          await reload();
-        } catch {
-          setError("書單更新沒有完成。");
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [data?.needsSync]);
-
-  const progress = data?.progress ?? {};
+  const progress = shelf.progress;
   const filtering = query.trim() !== "" || filter !== "all";
   const books = useMemo(() => {
     const all = data?.shelves.flatMap((shelf) => shelf.books) ?? [];
@@ -70,36 +31,12 @@ export function ShelfApp() {
     if (!data || book.audios.length === 0) return;
     const shelfBooks = data.shelves.find((shelf) => shelf.id === book.shelfId)?.books ?? [];
     player.playQueue(buildQueue(shelfBooks, progress, book.shelfId), book.id, "listen");
-    if (kid) router.push(`/listen/${book.id}`);
+    if (kid) router.push(`/listen/${encodeURIComponent(book.id)}`);
   }
 
-  async function favorite(book: PresentedBook) {
+  function favorite(book: PresentedBook) {
     const next = !progress[book.id]?.favorite;
-    setData((current) =>
-      current
-        ? {
-            ...current,
-            progress: {
-              ...current.progress,
-              [book.id]: {
-                bookId: book.id,
-                readCount: current.progress[book.id]?.readCount ?? 0,
-                listenCount: current.progress[book.id]?.listenCount ?? 0,
-                favorite: next,
-                lastPage: current.progress[book.id]?.lastPage ?? 1,
-                audioSeconds: current.progress[book.id]?.audioSeconds ?? 0,
-                audioFileId: current.progress[book.id]?.audioFileId ?? null,
-                updatedAt: new Date().toISOString(),
-              },
-            },
-          }
-        : current,
-    );
-    await fetch("/api/progress", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op: "favorite", bookId: book.id, favorite: next }),
-    });
+    shelf.applyProgress("favorite", book.id, { favorite: next });
   }
 
   return (
@@ -218,7 +155,7 @@ function Card({
   return (
     <article className="book-card">
       <div className="cover-wrap">
-      <button className="cover-hit" onClick={() => router.push(`/book/${book.id}`)} aria-label={`打開 ${book.title}`}>
+      <button className="cover-hit" onClick={() => router.push(`/book/${encodeURIComponent(book.id)}`)} aria-label={`打開 ${book.title}`}>
         {book.coverUrl ? <img src={book.coverUrl} alt="" /> : <span className="cover-fallback" />}
         <span className="num">{book.label || "•"}</span>
         {hasActivity(progress) ? <span className="ribbon">讀過</span> : null}

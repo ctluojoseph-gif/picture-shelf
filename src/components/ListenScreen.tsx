@@ -1,45 +1,38 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import Link from "./Link";
 import { RateRepeatSleep, formatClock, usePlayer } from "./Player";
 import { useKid } from "./kid";
-import { buildQueue, type HomeData, type PresentedBook } from "./model";
+import { useShelf } from "./session";
+import { buildQueue } from "./model";
 
-export function ListenScreen() {
-  const params = useParams<{ id: string }>();
+export function ListenScreen({ bookId }: { bookId: string }) {
   const player = usePlayer();
   const { kid } = useKid();
-  const [book, setBook] = useState<PresentedBook | null>(null);
-  const [home, setHome] = useState<HomeData | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/home")
-      .then((response) => response.json())
-      .then((payload: HomeData) => {
-        if (!alive) return;
-        setHome(payload);
-        const found = payload.shelves.flatMap((shelf) => shelf.books).find((item) => item.id === params.id) ?? null;
-        setBook(found);
-      })
-      .catch(() => setBook(null));
-    return () => {
-      alive = false;
-    };
-  }, [params.id]);
+  const shelf = useShelf();
+  const home = shelf.home;
+  const book = home?.shelves.flatMap((shelfItem) => shelfItem.books).find((item) => item.id === bookId) ?? null;
 
   const shelfBooks = home?.shelves.find((shelf) => shelf.id === book?.shelfId)?.books ?? [];
   const queue = book && home ? buildQueue(shelfBooks, home.progress, book.shelfId) : [];
-  const active = player.track?.bookId === params.id ? player.track : queue.find((track) => track.bookId === params.id) ?? null;
+  const active = player.track?.bookId === bookId ? player.track : queue.find((track) => track.bookId === bookId) ?? null;
 
-  function ensurePlaying(bookId = params.id) {
+  function ensurePlaying(nextBookId = bookId) {
     if (!book || !home) return;
-    player.playQueue(buildQueue(shelfBooks, home.progress, book.shelfId), bookId, "listen");
+    player.playQueue(buildQueue(shelfBooks, shelf.progress, book.shelfId), nextBookId, "listen");
   }
 
   const booksInOrder = shelfBooks.filter((item) => item.audios.length > 0);
+
+  if (!home) return <main className="page">正在打開朗讀…</main>;
+  if (!book) {
+    return (
+      <main className="page">
+        <p>找不到這本書。</p>
+        <Link href="/" className="solid">書架</Link>
+      </main>
+    );
+  }
 
   return (
     <main className="page listen-page">
@@ -65,8 +58,8 @@ export function ListenScreen() {
           <button onClick={() => player.next()}>下一本</button>
           <button onClick={() => player.seekBy(10)}>前進 10 秒</button>
         </div>
-        <button className="big-play" onClick={() => (player.track ? player.toggle() : ensurePlaying())}>
-          {player.playing && player.track?.bookId === params.id ? "暫停" : "播放"}
+          <button className="big-play" onClick={() => (player.track ? player.toggle() : ensurePlaying())}>
+          {player.playing && player.track?.bookId === bookId ? "暫停" : "播放"}
         </button>
         {!kid ? <RateRepeatSleep /> : (
           <div className="tune">

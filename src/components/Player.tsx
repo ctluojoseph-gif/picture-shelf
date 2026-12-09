@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter } from "@/lib/nav";
+import { applyStoredProgress } from "@/lib/progress-store";
+import { subscribeAccessToken } from "@/lib/google-auth";
 import type { Track } from "./model";
 
 export type RepeatMode = "continue" | "one" | "all";
@@ -106,16 +108,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const now = Date.now();
     if (!forceListen && now - lastSave.current < 7000) return;
     lastSave.current = now;
-    void fetch("/api/progress", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        op: "position",
-        bookId: track.bookId,
-        seconds: audio.currentTime,
-        audioFileId: track.fileId,
-        page: 1,
-      }),
+    applyStoredProgress("position", track.bookId, {
+      seconds: audio.currentTime,
+      audioFileId: track.fileId,
     });
   };
 
@@ -194,11 +189,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const prev = Number(sessionStorage.getItem(key) || 0);
         if (Date.now() - prev > 8000) {
           sessionStorage.setItem(key, String(Date.now()));
-          void fetch("/api/progress", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ op: "listen", bookId: track.bookId, audioFileId: track.fileId }),
-          });
+          applyStoredProgress("listen", track.bookId, { audioFileId: track.fileId });
         }
       }
       publish();
@@ -219,7 +210,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }, 1000);
     const onHide = () => savePosition(true);
     window.addEventListener("pagehide", onHide);
+    const unsubscribe = subscribeAccessToken((token) => {
+      const node = audioRef.current;
+      if (!node?.src || !token) return;
+      try {
+        const url = new URL(node.src);
+        if (!url.searchParams.has("access_token") || url.searchParams.get("access_token") === token) return;
+        const time = node.currentTime;
+        const paused = node.paused;
+        url.searchParams.set("access_token", token);
+        node.src = url.toString();
+        const seek = () => {
+          node.currentTime = time;
+          if (!paused) void node.play();
+          node.removeEventListener("loadedmetadata", seek);
+        };
+        node.addEventListener("loadedmetadata", seek);
+      } catch {
+        /* sample files are not token URLs */
+      }
+    });
     return () => {
+      unsubscribe();
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("timeupdate", onTime);
@@ -358,7 +370,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <PlayerContext.Provider value={api}>
       {children}
-      <audio ref={audioRef} preload="metadata" playsInline className="audio-hidden" />
+      <audio
+        ref={(node) => {
+          audioRef.current = node;
+          if (node) node.setAttribute("referrerpolicy", "no-referrer");
+        }}
+        preload="metadata"
+        playsInline
+        className="audio-hidden"
+      />
       <MiniPlayer />
     </PlayerContext.Provider>
   );
@@ -389,7 +409,7 @@ function MiniPlayer() {
   const track = player.track;
   return (
     <div className={`mini ${more ? "open" : ""}`}>
-      <button className="mini-main" onClick={() => router.push(`/listen/${track.bookId}`)} aria-label="打開聽故事">
+      <button className="mini-main" onClick={() => router.push(`/listen/${encodeURIComponent(track.bookId)}`)} aria-label="打開聽故事">
         {track.coverUrl ? <img src={track.coverUrl} alt="" /> : <span className="mini-fallback" />}
         <span>
           <strong>{track.title}</strong>

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import Link from "./Link";
+import { useRouter } from "@/lib/nav";
 import { Reader } from "./Reader";
 import { useKid } from "./kid";
 import { usePlayer } from "./Player";
+import { useShelf } from "./session";
 import { buildQueue, type PresentedBook, type Progress } from "./model";
 
 type Payload = {
@@ -17,22 +18,29 @@ type Payload = {
   nextId: string | null;
 };
 
-export function BookScreen() {
-  const params = useParams<{ id: string }>();
-  const search = useSearchParams();
+export function BookScreen({ bookId, initialMode }: { bookId: string; initialMode: "read" | "along" | null }) {
   const router = useRouter();
+  const shelf = useShelf();
   const { kid, setKid } = useKid();
   const player = usePlayer();
-  const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
-  const modeParam = search.get("mode");
-  const [readerMode, setReaderMode] = useState<"read" | "along" | null>(
-    modeParam === "read" || modeParam === "along" ? modeParam : null,
-  );
+  const modeParam = initialMode;
+  const [readerMode, setReaderMode] = useState<"read" | "along" | null>(modeParam);
   useEffect(() => {
     if (modeParam === "read" || modeParam === "along") setReaderMode(modeParam);
   }, [modeParam]);
   const mode = readerMode;
+  const found = shelf.home?.shelves.flatMap((item) => item.books).find((item) => item.id === bookId) ?? null;
+  const data: Payload | null = found && shelf.home
+    ? {
+        source: shelf.home.source,
+        book: found,
+        progress: shelf.progress[bookId] ?? null,
+        shelfBooks: shelf.home.shelves.find((item) => item.id === found.shelfId)?.books ?? [],
+        prevId: null,
+        nextId: null,
+      }
+    : null;
 
   useEffect(() => {
     if ((mode === "read" || mode === "along") && data) {
@@ -40,60 +48,37 @@ export function BookScreen() {
       const prev = Number(sessionStorage.getItem(key) || 0);
       if (Date.now() - prev > 8000) {
         sessionStorage.setItem(key, String(Date.now()));
-        void fetch("/api/progress", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ op: "read", bookId: data.book.id, page: data.progress?.lastPage ?? 1 }),
-        });
+        shelf.applyProgress("read", data.book.id, { page: data.progress?.lastPage ?? 1 });
       }
     }
-  }, [mode, data]);
+  }, [mode, data, shelf]);
 
   useEffect(() => {
-    let alive = true;
-    setData(null);
-    fetch(`/api/books/${params.id}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("missing");
-        return (await response.json()) as Payload;
-      })
-      .then((payload) => {
-        if (alive) setData(payload);
-      })
-      .catch(() => {
-        if (alive) setError("找不到這本書。");
-      });
-    return () => {
-      alive = false;
-    };
-  }, [params.id]);
+    if (shelf.home && !found) setError("找不到這本書。");
+  }, [shelf.home, found]);
 
   function rememberPage(page: number) {
-    void fetch("/api/progress", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op: "position", bookId: params.id, page }),
-    });
+    shelf.applyProgress("position", bookId, { page });
   }
 
   function startAlong() {
     if (!data?.book.audios.length) return;
-    player.playQueue(buildQueue(data.shelfBooks, progressMap(data), data.book.shelfId), data.book.id, "along");
+    player.playQueue(buildQueue(data.shelfBooks, shelf.progress, data.book.shelfId), data.book.id, "along");
     setReaderMode("along");
-    router.push(`/book/${data.book.id}?mode=along`);
+    router.push(`/book/${encodeURIComponent(data.book.id)}?mode=along`);
   }
 
   function startRead() {
     player.stopForReading();
     if (!data) return;
     setReaderMode("read");
-    router.push(`/book/${data.book.id}?mode=read`);
+    router.push(`/book/${encodeURIComponent(data.book.id)}?mode=read`);
   }
 
   function startListen() {
     if (!data?.book.audios.length) return;
-    player.playQueue(buildQueue(data.shelfBooks, progressMap(data), data.book.shelfId), data.book.id, "listen");
-    router.push(`/listen/${data.book.id}`);
+    player.playQueue(buildQueue(data.shelfBooks, shelf.progress, data.book.shelfId), data.book.id, "listen");
+    router.push(`/listen/${encodeURIComponent(data.book.id)}`);
   }
 
   if (error) {
@@ -155,7 +140,7 @@ export function BookScreen() {
             <section className="panel">
               <h3>影片</h3>
               {book.videos.map((video) => (
-                <video key={video.id} className="story-video" src={video.url} controls playsInline poster={book.coverUrl ?? undefined} />
+                <StoryVideo key={video.id} file={video} poster={book.coverUrl ?? undefined} />
               ))}
               {data.source === "sample" ? <p className="stats">這是示範影片，接上雲端硬碟後會換成這本的影片。</p> : null}
             </section>
@@ -165,7 +150,7 @@ export function BookScreen() {
             {book.worksheets.length === 0 ? <p>這本沒有學習單。</p> : null}
             <div className="row-list">
               {book.worksheets.map((file) => (
-                <Link key={file.id} href={`/sheet/${book.id}/${encodeURIComponent(file.id)}`}>{file.name}<span>打開並列印</span></Link>
+                <Link key={file.id} href={`/sheet/${encodeURIComponent(book.id)}/${encodeURIComponent(file.id)}`}>{file.name}<span>打開並列印</span></Link>
               ))}
             </div>
           </section>
@@ -185,18 +170,19 @@ export function BookScreen() {
       ) : book.videos.length ? (
         <section className="panel">
           <h3>看影片</h3>
-          <video className="story-video" src={book.videos[0].url} controls playsInline poster={book.coverUrl ?? undefined} />
+          <StoryVideo file={book.videos[0]} poster={book.coverUrl ?? undefined} />
         </section>
       ) : null}
 
       {(mode === "read" || mode === "along") && book.book ? (
         <Reader
           url={book.book.url}
+          httpHeaders={book.book.httpHeaders}
           title={book.title}
           initialPage={progress?.lastPage ?? 1}
           onClose={() => {
             setReaderMode(null);
-            router.push(`/book/${book.id}`);
+            router.push(`/book/${encodeURIComponent(book.id)}`);
           }}
           onPage={(page) => rememberPage(page)}
         />
@@ -205,6 +191,42 @@ export function BookScreen() {
   );
 }
 
-function progressMap(data: Payload): Record<string, Progress> {
-  return data.progress ? { [data.book.id]: data.progress } : {};
+function StoryVideo({ file, poster }: { file: { id: string; url: string }; poster?: string }) {
+  const [started, setStarted] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  const drive = file.url.includes("googleapis.com");
+  if (!started) {
+    return (
+      <button className="story-video video-start" type="button" onClick={() => setStarted(true)}>
+        播放影片
+      </button>
+    );
+  }
+  if (fallback && drive) {
+    return (
+      <iframe
+        className="story-video drive-frame"
+        src={`https://drive.google.com/file/d/${encodeURIComponent(file.id)}/preview`}
+        allow="autoplay"
+        title="影片"
+      />
+    );
+  }
+  return (
+    <video
+      className="story-video"
+      src={file.url}
+      controls
+      playsInline
+      autoPlay
+      preload="none"
+      poster={poster}
+      ref={(node) => {
+        if (node) node.setAttribute("referrerpolicy", "no-referrer");
+      }}
+      onError={() => {
+        if (drive) setFallback(true);
+      }}
+    />
+  );
 }

@@ -3,23 +3,18 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/copy-worker.mjs && next build && node scripts/migrate.mjs",
-    "start": "next start",
+    "build": "node scripts/copy-worker.mjs && next build",
+    "start": "node scripts/serve-pages.mjs",
     "postinstall": "node scripts/copy-worker.mjs"
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.3.14",
-    "@napi-rs/canvas": "0.1.80",
     "next": "15.5.29",
-    "pdf-lib": "1.17.1",
     "pdfjs-dist": "4.10.38",
-    "pg": "8.16.3",
     "react": "19.0.0",
     "react-dom": "19.0.0"
   },
   "devDependencies": {
     "@types/node": "22.15.21",
-    "@types/pg": "8.15.4",
     "@types/react": "19.0.12",
     "@types/react-dom": "19.0.4",
     "eslint": "9.28.0",

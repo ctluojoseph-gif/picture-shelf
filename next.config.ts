@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@electric-sql/pglite", "pdfjs-dist", "@napi-rs/canvas", "pdf-lib"],
+  output: "export",
+  basePath: "/picture-shelf",
+  assetPrefix: "/picture-shelf",
+  trailingSlash: true,
+  images: { unoptimized: true },
   poweredByHeader: false,
   eslint: { ignoreDuringBuilds: true },
   devIndicators: false,

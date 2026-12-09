@@ -492,6 +492,27 @@ html.kid .mode b { font-size: 2rem; }
 html.kid .big-play { min-height: 92px; font-size: 1.8rem; }
 html.kid .brand h1 { font-size: 2rem; }
 
+.signin {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.signin .card { width: min(560px, 100%); text-align: center; }
+.signin .mark { margin: 0 auto 12px; }
+.signin h1 { font-family: var(--serif); font-size: clamp(2.4rem, 6vw, 3.4rem); margin: 8px 0; }
+.signin p { font-size: 1.15rem; line-height: 1.6; }
+.big-start { font-size: 1.35rem; min-height: 64px; padding: 14px 28px; margin: 8px 0 12px; }
+.signin .top-actions { margin: 12px 0 0; justify-content: center; flex-wrap: wrap; }
+.drive-frame { min-height: 280px; border: 0; }
+.video-start {
+  color: #fff8ee;
+  font-family: var(--serif);
+  font-size: 1.4rem;
+  border: 0;
+  cursor: pointer;
+}
+
 @media (max-width: 860px) {
   .modes { grid-template-columns: 1fr; }
   .listen-page { grid-template-columns: 1fr; }

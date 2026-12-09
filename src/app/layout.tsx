@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { KidState } from "@/components/kid";
+import { NavProvider } from "@/lib/nav";
 import { PlayerProvider } from "@/components/Player";
 import { RegisterSw } from "@/components/RegisterSw";
+import { ShelfProvider } from "@/components/session";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -35,12 +37,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <KidState>
-          <PlayerProvider>
-            {children}
-            <RegisterSw />
-          </PlayerProvider>
-        </KidState>
+        <NavProvider>
+          <KidState>
+            <ShelfProvider>
+              <PlayerProvider>
+                {children}
+                <RegisterSw />
+              </PlayerProvider>
+            </ShelfProvider>
+          </KidState>
+        </NavProvider>
       </body>
     </html>
   );

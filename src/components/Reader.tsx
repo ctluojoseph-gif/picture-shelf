@@ -1,25 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { loadPdf, type LoadedPdf } from "@/lib/pdf";
 
-type PdfDoc = {
-  numPages: number;
-  getPage: (page: number) => Promise<PdfPage>;
-  destroy: () => Promise<void>;
-};
-type PdfPage = {
-  getViewport: (opts: { scale: number }) => { width: number; height: number };
-  render: (opts: { canvasContext: CanvasRenderingContext2D; viewport: unknown }) => { promise: Promise<void>; cancel: () => void };
-};
+type PdfDoc = LoadedPdf;
 
 export function Reader({
   url,
+  httpHeaders,
   title,
   initialPage,
   onClose,
   onPage,
 }: {
   url: string;
+  httpHeaders?: Record<string, string>;
   title: string;
   initialPage: number;
   onClose: () => void;
@@ -46,13 +41,7 @@ export function Reader({
     let current: PdfDoc | null = null;
     (async () => {
       try {
-        const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.mjs")) as {
-          GlobalWorkerOptions: { workerSrc: string };
-          getDocument: (opts: { url: string; rangeChunkSize: number }) => { promise: Promise<PdfDoc>; destroy: () => void };
-        };
-        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const task = pdfjs.getDocument({ url, rangeChunkSize: 65536 });
-        const loaded = await task.promise;
+        const loaded = await loadPdf(url, httpHeaders);
         if (dead) {
           await loaded.destroy();
           return;
@@ -68,7 +57,7 @@ export function Reader({
       dead = true;
       void current?.destroy();
     };
-  }, [url]);
+  }, [url, httpHeaders?.authorization]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
