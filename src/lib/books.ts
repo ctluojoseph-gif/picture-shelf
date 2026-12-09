@@ -1,0 +1,264 @@
+import folderA from "../../data/folder-a.json";
+import folderB from "../../data/folder-b.json";
+
+export type Role = "book" | "audio" | "worksheet" | "video" | "other";
+export type ShelfId = "liao" | "more";
+
+export type MediaFile = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number | null;
+  modifiedTime: string | null;
+  role: Role;
+};
+
+export type Book = {
+  id: string;
+  shelfId: ShelfId;
+  order: number;
+  label: string;
+  title: string;
+  folderName: string;
+  intro: boolean;
+  scanned: boolean;
+  files: MediaFile[];
+};
+
+export type Shelf = {
+  id: ShelfId;
+  rootId: string;
+  title: string;
+  blurb: string;
+};
+
+export const SHELVES: Shelf[] = [
+  {
+    id: "liao",
+    rootId: "1zezxaiVMWuMYAShmAHfqisCe_CCPLDii",
+    title: "廖彩杏書單",
+    blurb: "依編號，一週一本",
+  },
+  {
+    id: "more",
+    rootId: "1IOWFUBWGZbGWLPitusldIzOwhLvrb9Op",
+    title: "延伸書單",
+    blurb: "第二個雲端硬碟資料夾",
+  },
+];
+
+const WORKSHEET = /學習單|工作紙|worksheet|work[\s_-]?sheet|activity sheet|練習|作業/i;
+
+export function roleFromFolderName(name: string): Role | null {
+  const trimmed = name.trim();
+  if (/^01\b/.test(trimmed) || /繪本/.test(trimmed)) return "book";
+  if (/^02\b/.test(trimmed) || /音檔|音頻|朗讀/.test(trimmed)) return "audio";
+  if (/^03\b/.test(trimmed) || /學習單|工作紙/.test(trimmed)) return "worksheet";
+  if (/^04\b/.test(trimmed) || /影片/.test(trimmed)) return "video";
+  return null;
+}
+
+export function classifyFile(name: string, mimeType: string, folderRole: Role | null): Role {
+  const mime = (mimeType || "").toLowerCase();
+  if (mime.startsWith("video/") || /\.(mp4|m4v|mov|webm)$/i.test(name)) return "video";
+  if (mime.startsWith("audio/") || /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(name)) return "audio";
+  const pdf = mime === "application/pdf" || mime === "application/x-pdf" || /\.pdf$/i.test(name);
+  if (pdf) {
+    if (WORKSHEET.test(name) || folderRole === "worksheet") return "worksheet";
+    if (folderRole === "book" || folderRole === null) return "book";
+    return "other";
+  }
+  if (folderRole === "worksheet" && /\.(png|jpe?g|webp)$/i.test(name)) return "worksheet";
+  return "other";
+}
+
+export function parseFolderName(name: string): { order: number; label: string; title: string; intro: boolean } {
+  const match = name.match(/^(\d+)\s*[-–.]?\s*(.*)$/);
+  if (!match) {
+    return { order: 9999, label: "", title: name.trim(), intro: /先看這個/.test(name) };
+  }
+  const label = match[1];
+  const order = Number(label);
+  let title = match[2].trim().replace(/^[-–.]\s*/, "");
+  if (!title) title = name.trim();
+  const intro = order === 0 || /先看這個/.test(name);
+  if (intro && /先看這個/.test(title)) title = "先看這個";
+  return { order, label, title, intro };
+}
+
+export function pickPrimaryBook(files: MediaFile[], title: string): MediaFile | null {
+  const books = files.filter((file) => file.role === "book");
+  if (books.length === 0) return null;
+  const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, "");
+  const wanted = norm(title);
+  if (wanted.length > 4) {
+    const titled = books.find((file) => {
+      const name = norm(file.name);
+      return name.includes(wanted.slice(0, Math.min(wanted.length, 18)));
+    });
+    if (titled) return titled;
+  }
+  return [...books].sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0];
+}
+
+type ListingFile = { id: string; name: string; mimeType: string };
+
+function sampleBook(shelfId: ShelfId, file: ListingFile): Book {
+  const parsed = parseFolderName(file.name);
+  return {
+    id: file.id,
+    shelfId,
+    order: parsed.order,
+    label: parsed.label,
+    title: parsed.title,
+    folderName: file.name,
+    intro: parsed.intro,
+    scanned: true,
+    files: [
+      {
+        id: `sbook-${file.id}`,
+        name: `${parsed.title}.pdf`,
+        mimeType: "application/pdf",
+        size: null,
+        modifiedTime: null,
+        role: "book",
+      },
+      {
+        id: `saudio-${file.id}`,
+        name: `${parsed.title} read aloud.mp3`,
+        mimeType: "audio/wav",
+        size: null,
+        modifiedTime: null,
+        role: "audio",
+      },
+      {
+        id: `ssheet-${file.id}`,
+        name: `${parsed.title} worksheet.pdf`,
+        mimeType: "application/pdf",
+        size: null,
+        modifiedTime: null,
+        role: "worksheet",
+      },
+      {
+        id: `svideo-${file.id}`,
+        name: `${parsed.title}.mp4`,
+        mimeType: "video/mp4",
+        size: null,
+        modifiedTime: null,
+        role: "video",
+      },
+    ],
+  };
+}
+
+export type Catalog = {
+  source: "sample" | "drive";
+  books: Book[];
+  liaoMayHaveMore: boolean;
+  rootsListed: boolean;
+  updatedAt: string | null;
+};
+
+export function sampleCatalog(): Catalog {
+  const liao = (folderA.files as ListingFile[]).map((file) => sampleBook("liao", file));
+  const more = (folderB.files as ListingFile[]).map((file) => sampleBook("more", file));
+  const books = [...liao, ...more].sort(compareBooks);
+  return {
+    source: "sample",
+    books,
+    liaoMayHaveMore: Boolean((folderA as { nextPageToken?: string }).nextPageToken),
+    rootsListed: true,
+    updatedAt: null,
+  };
+}
+
+export function compareBooks(a: Book, b: Book): number {
+  if (a.shelfId !== b.shelfId) return a.shelfId === "liao" ? -1 : 1;
+  if (a.order !== b.order) return a.order - b.order;
+  return a.folderName.localeCompare(b.folderName);
+}
+
+export function findBook(catalog: Catalog, id: string): Book | undefined {
+  return catalog.books.find((book) => book.id === id);
+}
+
+export function findFile(catalog: Catalog, fileId: string): { book: Book; file: MediaFile } | undefined {
+  for (const book of catalog.books) {
+    const file = book.files.find((item) => item.id === fileId);
+    if (file) return { book, file };
+  }
+  return undefined;
+}
+
+export function isSampleFileId(fileId: string): boolean {
+  return /^(sbook|saudio|ssheet|svideo)-[A-Za-z0-9_-]+$/.test(fileId);
+}
+
+export function isDriveId(fileId: string): boolean {
+  return /^[A-Za-z0-9_-]{10,80}$/.test(fileId);
+}
+
+export type ProgressRow = {
+  bookId: string;
+  readCount: number;
+  listenCount: number;
+  favorite: boolean;
+  lastPage: number;
+  audioSeconds: number;
+  audioFileId: string | null;
+  updatedAt: string | null;
+};
+
+export type PresentedFile = MediaFile & { url: string };
+
+export type PresentedBook = {
+  id: string;
+  shelfId: ShelfId;
+  order: number;
+  label: string;
+  title: string;
+  folderName: string;
+  intro: boolean;
+  scanned: boolean;
+  coverUrl: string | null;
+  folderUrl: string;
+  book: PresentedFile | null;
+  audios: PresentedFile[];
+  worksheets: PresentedFile[];
+  videos: PresentedFile[];
+  extras: PresentedFile[];
+};
+
+function presentFile(file: MediaFile): PresentedFile {
+  const version = file.modifiedTime || (file.id.startsWith("s") ? "sample" : "1");
+  return { ...file, url: `/api/file/${encodeURIComponent(file.id)}?v=${encodeURIComponent(version)}` };
+}
+
+export function presentBook(book: Book): PresentedBook {
+  const books = book.files.filter((file) => file.role === "book");
+  const primary = pickPrimaryBook(book.files, book.title);
+  const coverToken = primary ? `${primary.id}:${primary.modifiedTime ?? "0"}` : book.scanned ? "sample" : "";
+  return {
+    id: book.id,
+    shelfId: book.shelfId,
+    order: book.order,
+    label: book.label,
+    title: book.title,
+    folderName: book.folderName,
+    intro: book.intro,
+    scanned: book.scanned,
+    coverUrl: book.scanned && (primary || book.files.some((file) => file.id.startsWith("sbook-")))
+      ? `/api/thumb/${encodeURIComponent(book.id)}?v=${encodeURIComponent(coverToken)}`
+      : null,
+    folderUrl: `https://drive.google.com/drive/folders/${book.id}`,
+    book: primary ? presentFile(primary) : null,
+    audios: book.files.filter((file) => file.role === "audio").sort((a, b) => a.name.localeCompare(b.name)).map(presentFile),
+    worksheets: book.files.filter((file) => file.role === "worksheet").map(presentFile),
+    videos: book.files.filter((file) => file.role === "video").map(presentFile),
+    extras: books.filter((file) => file.id !== primary?.id).map(presentFile),
+  };
+}
+
+export function shelfOf(id: ShelfId): Shelf {
+  return SHELVES.find((shelf) => shelf.id === id) ?? SHELVES[0];
+}

@@ -1,0 +1,9 @@
+Liberation Serif (LiberationSerif-Regular.ttf, LiberationSerif-Bold.ttf)
+Copyright 2007 Red Hat, Inc. Licensed under the SIL Open Font License 1.1.
+https://github.com/liberationfonts/liberation-fonts
+
+WenQuanYi Micro Hei (wqy-microhei.ttc)
+Copyright 2007–2009 WenQuanYi Project Board of Trustees, Qianqian Fang, and contributors.
+Based on the Droid font family, copyright 2006–2008 Google Corporation and Steve Matteson.
+Licensed under the Apache License 2.0 or GPL-3+ with the font exception.
+https://sourceforge.net/projects/wqy/

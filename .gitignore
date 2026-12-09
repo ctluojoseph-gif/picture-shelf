@@ -1,0 +1,8 @@
+node_modules
+.next
+.pglite
+.cache
+*.log
+tsconfig.tsbuildinfo
+.DS_Store
+public/pdf.worker.min.mjs
