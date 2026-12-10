@@ -3,7 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "@/lib/nav";
 import { applyStoredProgress } from "@/lib/progress-store";
-import { subscribeAccessToken } from "@/lib/google-auth";
+import { fallbackAudioBlob } from "@/lib/audio-fallback";
+import { coverForBook, subscribeCovers } from "@/lib/covers";
 import type { Track } from "./model";
 
 export type RepeatMode = "continue" | "one" | "all";
@@ -21,6 +22,7 @@ type Snapshot = {
   sleep: SleepChoice;
   sleepLeft: number | null;
   mode: PlayMode;
+  mediaError: string;
 };
 
 type Api = Snapshot & {
@@ -35,6 +37,7 @@ type Api = Snapshot & {
   next: () => void;
   prev: () => void;
   stopForReading: () => void;
+  dismiss: () => void;
 };
 
 const PlayerContext = createContext<Api | null>(null);
@@ -81,7 +84,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     sleep: "off",
     sleepLeft: null,
     mode: null,
+    mediaError: "",
   });
+  const mediaErrorRef = useRef("");
+  const blobTried = useRef(new Set<string>());
 
   const publish = () => {
     const audio = audioRef.current;
@@ -98,7 +104,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       sleep: sleepModeRef.current,
       sleepLeft: left,
       mode: modeRef.current,
+      mediaError: mediaErrorRef.current,
     });
+  };
+
+  const setMediaError = (message: string) => {
+    mediaErrorRef.current = message;
+    publish();
   };
 
   const savePosition = (forceListen = false) => {
@@ -122,6 +134,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audio.playbackRate = rateRef.current;
     const same = audio.dataset.fileId === track.fileId;
     if (!same) {
+      setMediaError("");
       audio.dataset.fileId = track.fileId;
       audio.src = track.src;
       const startAt = resume ?? 0;
@@ -210,28 +223,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }, 1000);
     const onHide = () => savePosition(true);
     window.addEventListener("pagehide", onHide);
-    const unsubscribe = subscribeAccessToken((token) => {
+    const onError = () => {
+      const track = queueRef.current[indexRef.current];
       const node = audioRef.current;
-      if (!node?.src || !token) return;
-      try {
-        const url = new URL(node.src);
-        if (!url.searchParams.has("access_token") || url.searchParams.get("access_token") === token) return;
-        const time = node.currentTime;
-        const paused = node.paused;
-        url.searchParams.set("access_token", token);
-        node.src = url.toString();
-        const seek = () => {
-          node.currentTime = time;
-          if (!paused) void node.play();
-          node.removeEventListener("loadedmetadata", seek);
-        };
-        node.addEventListener("loadedmetadata", seek);
-      } catch {
-        /* sample files are not token URLs */
+      if (!track || !node) return;
+      if (!blobTried.current.has(track.fileId)) {
+        blobTried.current.add(track.fileId);
+        void fallbackAudioBlob(track.fileId)
+          .then((url) => {
+            const startAt = node.currentTime || track.resumeSeconds || 0;
+            node.src = url;
+            node.dataset.fileId = `${track.fileId}:blob`;
+            const seek = () => {
+              if (startAt > 1) node.currentTime = startAt;
+              node.removeEventListener("loadedmetadata", seek);
+              void node.play();
+            };
+            node.addEventListener("loadedmetadata", seek);
+            setMediaError("");
+          })
+          .catch(() => {
+            setMediaError("這段朗讀載入失敗。請再按一次播放。若時間仍停在 0:00，請重新整理頁面，讓新的播放程式生效。");
+          });
+        return;
       }
-    });
+      setMediaError("這段朗讀載入失敗。請再按一次播放。若時間仍停在 0:00，請重新整理頁面，讓新的播放程式生效。");
+    };
+    audio.addEventListener("error", onError);
     return () => {
-      unsubscribe();
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("timeupdate", onTime);
@@ -240,6 +259,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.removeEventListener("loadedmetadata", publish);
       window.clearInterval(timer);
       window.removeEventListener("pagehide", onHide);
+      audio.removeEventListener("error", onError);
     };
     // The audio element lives for the whole session. Listeners bind once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -362,6 +382,31 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         modeRef.current = "read";
         publish();
       },
+      dismiss: () => {
+        const audio = audioRef.current;
+        if (audio) {
+          audio.pause();
+          audio.removeAttribute("src");
+          audio.load();
+          delete audio.dataset.fileId;
+        }
+        queueRef.current = [];
+        indexRef.current = 0;
+        modeRef.current = null;
+        mediaErrorRef.current = "";
+        if ("mediaSession" in navigator) {
+          navigator.mediaSession.metadata = null;
+          navigator.mediaSession.playbackState = "none";
+          for (const name of ["play", "pause", "previoustrack", "nexttrack", "seekbackward", "seekforward"] as const) {
+            try {
+              navigator.mediaSession.setActionHandler(name, null);
+            } catch {
+              /* this browser skips some actions */
+            }
+          }
+        }
+        publish();
+      },
     };
     apiRef.current = value;
     return value;
@@ -398,24 +443,49 @@ function MiniPlayer() {
   const router = useRouter();
   const [more, setMore] = useState(false);
   const visible = Boolean(player.track) && player.mode !== "read" && !pathname.startsWith("/listen");
+  const miniRef = useRef<HTMLDivElement>(null);
+  const bookId = player.track?.bookId ?? "";
+  const [cover, setCover] = useState(() => coverForBook(bookId));
   useEffect(() => {
-    if (!visible) return;
-    document.documentElement.dataset.player = "on";
-    return () => {
+    setCover(coverForBook(bookId));
+    return subscribeCovers(() => setCover(coverForBook(bookId)));
+  }, [bookId]);
+  useEffect(() => {
+    if (!visible) {
       delete document.documentElement.dataset.player;
+      document.documentElement.style.removeProperty("--mini-space");
+      return;
+    }
+    const node = miniRef.current;
+    const apply = () => {
+      if (!node) return;
+      const top = node.getBoundingClientRect().top;
+      document.documentElement.style.setProperty("--mini-space", `${Math.ceil(window.innerHeight - top + 8)}px`);
     };
-  }, [visible]);
+    document.documentElement.dataset.player = "on";
+    apply();
+    const observer = new ResizeObserver(apply);
+    if (node) observer.observe(node);
+    window.addEventListener("resize", apply);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", apply);
+      delete document.documentElement.dataset.player;
+      document.documentElement.style.removeProperty("--mini-space");
+    };
+  }, [visible, more, player.current, player.mediaError]);
   if (!visible || !player.track) return null;
   const track = player.track;
   return (
-    <div className={`mini ${more ? "open" : ""}`}>
+    <div className={`mini ${more ? "open" : ""}`} ref={miniRef}>
       <button className="mini-main" onClick={() => router.push(`/listen/${encodeURIComponent(track.bookId)}`)} aria-label="打開聽故事">
-        {track.coverUrl ? <img src={track.coverUrl} alt="" /> : <span className="mini-fallback" />}
+        {cover ? <img src={cover} alt="" /> : <span className="mini-fallback" />}
         <span>
           <strong>{track.title}</strong>
           <small>
             {formatTime(player.current)} / {formatTime(player.duration)}
             {player.sleepLeft !== null ? ` · 剩餘 ${Math.ceil(player.sleepLeft / 60000)} 分鐘` : ""}
+            {player.mediaError ? ` · ${player.mediaError}` : ""}
           </small>
         </span>
       </button>
@@ -428,6 +498,7 @@ function MiniPlayer() {
         <button onClick={() => setMore((value) => !value)} aria-expanded={more} aria-label="速度、重複和睡眠定時">
           {more ? "收合" : "更多"}
         </button>
+        <button onClick={player.dismiss} aria-label="✕ 關閉">✕ 關閉</button>
       </div>
       {more ? (
         <div className="mini-more">

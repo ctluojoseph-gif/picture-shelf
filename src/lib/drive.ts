@@ -1,6 +1,6 @@
 import folderA from "../../data/folder-a.json";
 import folderB from "../../data/folder-b.json";
-import { asset, PROGRESS_FILE_NAME } from "./config";
+import { asset, mediaPath, PROGRESS_FILE_NAME } from "./config";
 import { SHELVES } from "./books";
 
 export type DriveFile = {
@@ -9,6 +9,7 @@ export type DriveFile = {
   mimeType: string;
   size?: string;
   modifiedTime?: string;
+  thumbnailLink?: string;
 };
 
 const FOLDER = "application/vnd.google-apps.folder";
@@ -46,7 +47,7 @@ export function createGoogleDrive(getToken: () => string): DriveClient {
       assertId(parentId);
       const url = new URL(DRIVE);
       url.searchParams.set("q", `'${parentId}' in parents and trashed = false`);
-      url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size,modifiedTime)");
+      url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink)");
       url.searchParams.set("pageSize", "100");
       url.searchParams.set("orderBy", "name");
       url.searchParams.set("supportsAllDrives", "false");
@@ -61,11 +62,7 @@ export function createGoogleDrive(getToken: () => string): DriveClient {
     },
     mediaUrl(fileId) {
       assertId(fileId);
-      const token = getToken();
-      const url = new URL(`${DRIVE}/${encodeURIComponent(fileId)}`);
-      url.searchParams.set("alt", "media");
-      url.searchParams.set("access_token", token);
-      return url.toString();
+      return mediaPath(fileId);
     },
     pdfRequest(fileId) {
       assertId(fileId);
@@ -121,21 +118,29 @@ function sampleTree(): Map<string, DriveFile[]> {
   const tree = new Map<string, DriveFile[]>();
   const addBook = (book: Listing, direct: boolean) => {
     const title = book.name.replace(/^\d+\s*[-–.]?\s*/, "") || book.name;
-    const pdf = { id: `mockbook-${book.id}`, name: `${title}.pdf`, mimeType: "application/pdf", size: "160000" };
+    const intro = /先看這個/.test(book.name) || /^000\b/.test(book.name.trim());
+    const pdf = {
+      id: `mockbook-${book.id}`,
+      name: `${title}.pdf`,
+      mimeType: "application/pdf",
+      size: "160000",
+      thumbnailLink: book.name.includes("Tremendous") ? asset("/sample/cover.png") : undefined,
+    };
     const audio = { id: `mockaudio-${book.id}`, name: `${title} read aloud.wav`, mimeType: "audio/wav", size: "1058400" };
     const sheet = { id: `mocksheet-${book.id}`, name: `${title} worksheet.pdf`, mimeType: "application/pdf", size: "20000" };
     const video = { id: `mockvideo-${book.id}`, name: `${title}.mp4`, mimeType: "video/mp4", size: "114596" };
     if (direct) {
-      tree.set(book.id, [pdf, audio, sheet, video]);
+      tree.set(book.id, intro ? [audio, video] : [pdf, audio, sheet, video]);
       return;
     }
-    tree.set(book.id, [
-      { id: `f01-${book.id}`, name: "01 繪本", mimeType: FOLDER },
+    const folders = [
       { id: `f02-${book.id}`, name: "02 音檔", mimeType: FOLDER },
       { id: `f03-${book.id}`, name: "03 學習單", mimeType: FOLDER },
       { id: `f04-${book.id}`, name: "04 影片", mimeType: FOLDER },
-    ]);
-    tree.set(`f01-${book.id}`, [pdf]);
+    ];
+    if (!intro) folders.unshift({ id: `f01-${book.id}`, name: "01 繪本", mimeType: FOLDER });
+    tree.set(book.id, folders);
+    if (!intro) tree.set(`f01-${book.id}`, [pdf]);
     tree.set(`f02-${book.id}`, [audio]);
     tree.set(`f03-${book.id}`, [sheet]);
     tree.set(`f04-${book.id}`, [video]);
@@ -177,7 +182,7 @@ export function createSampleDrive(): DriveClient {
       };
     },
     mediaUrl(fileId) {
-      return sampleMedia(fileId) ?? asset("/sample/film.mp4");
+      return mediaPath(fileId);
     },
     pdfRequest(fileId) {
       return { url: sampleMedia(fileId) ?? asset("/sample/book.pdf") };

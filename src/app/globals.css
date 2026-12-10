@@ -51,7 +51,7 @@ img { max-width: 100%; }
   position: relative;
   z-index: 1;
 }
-html[data-player="on"] .page { padding-bottom: 120px; }
+html[data-player="on"] .page { padding-bottom: calc(var(--mini-space, 120px) + 16px); }
 
 .topbar {
   display: flex;
@@ -296,6 +296,13 @@ html[data-player="on"] .page { padding-bottom: 120px; }
   text-align: left;
 }
 
+html[data-player="on"] .reader {
+  bottom: var(--mini-space, 108px);
+}
+html[data-player="on"] .reader:fullscreen,
+html[data-player="on"] .reader:-webkit-full-screen {
+  bottom: 0;
+}
 .reader {
   position: fixed;
   inset: 0;
@@ -311,7 +318,9 @@ html[data-player="on"] .page { padding-bottom: 120px; }
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
+  flex: 0 0 auto;
 }
+.reader-bar { position: relative; z-index: 3; }
 .reader-bar h2 { font-size: 1rem; margin: 0; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reader .icon-btn, .reader .ghost { background: rgba(255, 248, 238, 0.12); color: #fff8ee; }
 .stage {
@@ -324,6 +333,7 @@ html[data-player="on"] .page { padding-bottom: 120px; }
   touch-action: none;
   padding: 8px 54px 8px;
   position: relative;
+  overflow: hidden;
 }
 .sheet {
   background: #fffaf3;

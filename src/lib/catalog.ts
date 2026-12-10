@@ -8,7 +8,7 @@ import {
   type Book,
   type MediaFile,
 } from "./books";
-import { sampleCoverUrl, type DriveClient, type DriveFile } from "./drive";
+import { type DriveClient, type DriveFile } from "./drive";
 import type { PresentedBook } from "@/components/model";
 
 const FOLDER = "application/vnd.google-apps.folder";
@@ -40,6 +40,7 @@ function toMedia(file: DriveFile, role: MediaFile["role"]): MediaFile {
     size: file.size ? Number(file.size) : null,
     modifiedTime: file.modifiedTime ?? null,
     role,
+    thumbnailLink: file.thumbnailLink,
   };
 }
 
@@ -120,7 +121,7 @@ export function presentShelves(catalog: StoredCatalog, client: DriveClient): { i
         presentBook(
           book,
           (file) => (file.role === "book" || file.role === "worksheet" ? client.pdfRequest(file.id) : { url: client.mediaUrl(file.id) }),
-          client.kind === "sample" && book.scanned ? sampleCoverUrl() : null,
+          null,
         ),
       ),
   }));

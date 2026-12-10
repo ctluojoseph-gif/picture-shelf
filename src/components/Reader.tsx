@@ -27,6 +27,7 @@ export function Reader({
   const [turn, setTurn] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number } | null>(null);
+  const [fullscreenOn, setFullscreenOn] = useState(false);
 
   useEffect(() => {
     const media = window.matchMedia("(orientation: landscape) and (min-width: 900px)");
@@ -60,10 +61,29 @@ export function Reader({
   }, [url, httpHeaders?.authorization]);
 
   useEffect(() => {
+    const syncFullscreen = () => {
+      const node = rootRef.current;
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const current = document.fullscreenElement || doc.webkitFullscreenElement || null;
+      setFullscreenOn(Boolean(node && current === node));
+    };
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    document.addEventListener("webkitfullscreenchange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreen);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "ArrowRight") go(1);
       if (event.key === "ArrowLeft") go(-1);
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        const doc = document as Document & { webkitFullscreenElement?: Element | null };
+        if (document.fullscreenElement || doc.webkitFullscreenElement) return;
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -85,10 +105,21 @@ export function Reader({
   }
 
   async function fullscreen() {
-    const node = rootRef.current;
+    const node = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
     if (!node) return;
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else if (node.requestFullscreen) await node.requestFullscreen();
+    const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+    const current = document.fullscreenElement || doc.webkitFullscreenElement;
+    try {
+      if (current) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else doc.webkitExitFullscreen?.();
+        return;
+      }
+      if (typeof node.requestFullscreen === "function") await node.requestFullscreen();
+      else if (typeof node.webkitRequestFullscreen === "function") node.webkitRequestFullscreen();
+    } catch {
+      setFullscreenOn(false);
+    }
   }
 
   return (
@@ -96,7 +127,9 @@ export function Reader({
       <div className="reader-bar">
         <button className="ghost" onClick={onClose}>離開</button>
         <h2>{title}</h2>
-        <button className="ghost" onClick={() => void fullscreen()}>全螢幕</button>
+        <button className="ghost" onClick={() => void fullscreen()} aria-pressed={fullscreenOn}>
+          {fullscreenOn ? "離開全螢幕" : "全螢幕"}
+        </button>
       </div>
       <div
         className="stage"
@@ -145,18 +178,22 @@ function PageCanvas({ doc, pageNumber }: { doc: PdfDoc; pageNumber: number }) {
       if (cancel) return;
       const stage = wrap.closest(".stage")?.getBoundingClientRect();
       const spreadOn = Boolean(wrap.parentElement?.classList.contains("spread"));
-      const maxH = Math.max(220, (stage?.height ?? 640) - 8);
-      const maxW = Math.max(180, ((stage?.width ?? 800) - 120) / (spreadOn ? 2 : 1));
+      const maxH = Math.max(120, (stage?.height ?? 640) - 8);
+      const maxW = Math.max(120, ((stage?.width ?? 800) - 120) / (spreadOn ? 2 : 1));
       const base = page.getViewport({ scale: 1 });
       const scale = Math.min(maxW / base.width, maxH / base.height);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = Math.floor(base.width * scale);
+      const cssH = Math.floor(base.height * scale);
+      if (canvas.style.width === `${cssW}px` && canvas.style.height === `${cssH}px`) return;
       const viewport = page.getViewport({ scale: scale * dpr });
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
-      canvas.style.width = `${viewport.width / dpr}px`;
-      canvas.style.height = `${viewport.height / dpr}px`;
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
       const context = canvas.getContext("2d");
       if (!context) return;
+      task?.cancel();
       task = page.render({ canvasContext: context, viewport });
       try {
         await task.promise;
@@ -164,9 +201,29 @@ function PageCanvas({ doc, pageNumber }: { doc: PdfDoc; pageNumber: number }) {
         /* cancelled renders throw */
       }
     };
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        void draw();
+      });
+    };
     void draw();
+    const stage = wrap.closest(".stage");
+    const observer = new ResizeObserver(() => schedule());
+    if (stage) observer.observe(stage);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+    document.addEventListener("fullscreenchange", schedule);
+    document.addEventListener("webkitfullscreenchange", schedule);
     return () => {
       cancel = true;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+      document.removeEventListener("fullscreenchange", schedule);
+      document.removeEventListener("webkitfullscreenchange", schedule);
       task?.cancel();
     };
   }, [doc, pageNumber]);

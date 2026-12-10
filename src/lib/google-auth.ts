@@ -74,6 +74,7 @@ async function tokenClient(): Promise<TokenClient> {
         const expiresIn = Number(response.expires_in ?? 3600);
         current = { accessToken: response.access_token, expiresAt: Date.now() + expiresIn * 1000 };
         listeners.forEach((listener) => listener(current!.accessToken));
+        publishAccessToken(current.accessToken);
         done?.(current);
       },
       error_callback: () => {
@@ -120,4 +121,12 @@ export function revokeAccessToken(): void {
     window.google.accounts.oauth2.revoke(token, () => undefined);
   }
   listeners.forEach((listener) => listener(""));
+  publishAccessToken("");
+}
+
+export function publishAccessToken(token: string): void {
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const send = (worker: ServiceWorker | null | undefined) => worker?.postMessage({ type: "token", token });
+  send(navigator.serviceWorker.controller);
+  void navigator.serviceWorker.ready.then((registration) => send(registration.active)).catch(() => undefined);
 }

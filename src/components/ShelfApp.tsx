@@ -5,6 +5,7 @@ import Link from "./Link";
 import { useRouter } from "@/lib/nav";
 import { usePlayer } from "./Player";
 import { useKid } from "./kid";
+import { CoverImage } from "./CoverImage";
 import { useShelf } from "./session";
 import { buildQueue, hasActivity, type PresentedBook, type Progress } from "./model";
 
@@ -156,7 +157,7 @@ function Card({
     <article className="book-card">
       <div className="cover-wrap">
       <button className="cover-hit" onClick={() => router.push(`/book/${encodeURIComponent(book.id)}`)} aria-label={`打開 ${book.title}`}>
-        {book.coverUrl ? <img src={book.coverUrl} alt="" /> : <span className="cover-fallback" />}
+        <CoverImage book={book} />
         <span className="num">{book.label || "•"}</span>
         {hasActivity(progress) ? <span className="ribbon">讀過</span> : null}
       </button>

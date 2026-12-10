@@ -8,6 +8,7 @@ export type PresentedFile = {
   url: string;
   role: string;
   httpHeaders?: Record<string, string>;
+  thumbnailLink?: string;
 };
 
 export type PresentedBook = {

@@ -24,6 +24,45 @@ function check(cond, message) {
   else console.log("ok", message);
 }
 
+async function readerFit(page) {
+  return page.evaluate(() => {
+    const bar = document.querySelector(".reader-bar")?.getBoundingClientRect();
+    const foot = document.querySelector(".reader-foot")?.getBoundingClientRect();
+    const canvas = document.querySelector(".reader canvas")?.getBoundingClientRect();
+    const mini = document.querySelector(".mini")?.getBoundingClientRect();
+    const leave = document.querySelector(".reader-bar .ghost");
+    return {
+      barBottom: bar?.bottom ?? 0,
+      canvasTop: canvas?.top ?? 0,
+      canvasBottom: canvas?.bottom ?? 0,
+      footBottom: foot?.bottom ?? 0,
+      miniTop: mini ? mini.top : null,
+      leaveVisible: Boolean(leave && leave.getBoundingClientRect().height > 0 && leave.getBoundingClientRect().top >= 0),
+    };
+  });
+}
+
+async function assertShelfClearsPlayer(page, label) {
+  await page.locator(".mini").waitFor();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const box = await page.evaluate(() => {
+    const titles = [...document.querySelectorAll(".book-card h3")];
+    const last = titles[titles.length - 1].getBoundingClientRect();
+    const mini = document.querySelector(".mini").getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(document.querySelector(".page")).paddingBottom);
+    return { lastBottom: last.bottom, miniTop: mini.top, pad, miniSpace: window.innerHeight - mini.top };
+  });
+  check(box.lastBottom <= box.miniTop + 1 && box.pad + 1 >= box.miniSpace, `${label} shelf clears player ${JSON.stringify(box)}`);
+}
+
+async function assertSpreadAbovePlayer(page, label) {
+  await page.locator(".mini").waitFor();
+  const box = await readerFit(page);
+  const aboveBar = box.canvasTop >= box.barBottom - 1 && box.leaveVisible;
+  const aboveMini = box.miniTop == null || (box.canvasBottom <= box.miniTop + 1 && box.footBottom <= box.miniTop + 1);
+  check(aboveBar && aboveMini, `${label} reader fits ${JSON.stringify(box)}`);
+}
+
 async function shot(page, name) {
   await page.screenshot({ path: `${shots}/${name}.png`, fullPage: false });
   console.log("shot", name);
@@ -48,6 +87,16 @@ async function runChromium() {
   await page.getByText(/0 \/ 50/).waitFor();
   await page.getByText(/0 \/ 38/).waitFor();
   check(await page.getByText("這是示範書架。").isVisible(), "sample banner");
+  const tractorCard = page.locator("article", { has: page.getByRole("button", { name: "打開 Tremendous tractors" }) });
+  await tractorCard.locator("img").waitFor({ timeout: 20000 });
+  const coverWidth = await tractorCard.locator("img").evaluate((img) => img.naturalWidth);
+  check(coverWidth > 40, `thumbnail cover width ${coverWidth}`);
+  const guide = page.locator("article", { has: page.getByRole("button", { name: "打開 先看這個" }) });
+  check((await guide.locator("img").count()) === 0, "guide keeps the colour placeholder");
+  const bear = page.locator("article", { has: page.getByRole("button", { name: "打開 Brown Bear, Brown Bear, What Do You See" }) });
+  await bear.scrollIntoViewIfNeeded();
+  await bear.locator("img").waitFor({ timeout: 20000 });
+  check((await bear.locator("img").evaluate((img) => img.naturalWidth)) > 40, "pdf page cover rendered");
   await shot(page, "shelf-laptop");
 
   await page.getByLabel("搜尋書名").fill("Tremendous");
@@ -79,17 +128,33 @@ async function runChromium() {
     return video.currentTime;
   });
   check(videoTime > 0, `video currentTime ${videoTime}`);
+  const videoSrc = await page.locator("video").evaluate((video) => video.currentSrc || video.src);
+  check(videoSrc.includes("/picture-shelf/media/mockvideo-"), `video uses media path ${videoSrc}`);
 
   await page.getByRole("button", { name: "自己看" }).click();
   await page.getByText("共 6 頁").waitFor();
   check(!(await page.locator("body").innerText()).includes("橫放雙頁"), "portrait reader is single page");
   await shot(page, "reader-ipad-portrait");
+  const beforeFs = await readerFit(page);
+  await page.getByRole("button", { name: "全螢幕", exact: true }).click();
+  await page.getByRole("button", { name: "離開全螢幕" }).waitFor();
+  await page.keyboard.press("Escape");
+  if (await page.getByRole("button", { name: "離開全螢幕" }).count()) {
+    await page.evaluate(() => document.exitFullscreen());
+  }
+  await page.getByRole("button", { name: "全螢幕", exact: true }).waitFor();
+  const afterFs = await readerFit(page);
+  check(
+    afterFs.leaveVisible && Math.abs(afterFs.canvasBottom - beforeFs.canvasBottom) < 40 && afterFs.canvasTop >= afterFs.barBottom - 1,
+    `fullscreen exit restores layout before ${JSON.stringify(beforeFs)} after ${JSON.stringify(afterFs)}`,
+  );
   await page.getByRole("button", { name: "下一頁" }).click();
   await page.getByText("第 2 頁，共 6 頁").waitFor();
   await page.getByRole("button", { name: "離開" }).click();
   await page.getByText("讀過 1 次").waitFor();
   await page.getByText("讀到第 2 頁").waitFor();
 
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
   await page.getByRole("button", { name: "聽故事" }).click();
   await page.getByRole("heading", { name: "Tremendous tractors" }).waitFor();
   const play = page.locator(".big-play");
@@ -99,8 +164,19 @@ async function runChromium() {
     return Boolean(audio && audio.currentTime > 0.2 && !audio.paused);
   });
   const src = await page.locator("audio").evaluate((audio) => audio.currentSrc || audio.src);
-  check(src.includes("/sample/read-aloud.wav"), `audio streams from ${src}`);
+  check(src.includes("/picture-shelf/media/mockaudio-"), `audio streams via service worker ${src}`);
+  check(!src.includes("access_token"), "audio url has no access token");
   check(!src.startsWith("blob:"), "audio is not a blob download");
+  const ranged = await page.evaluate(async (mediaSrc) => {
+    const response = await fetch(mediaSrc, { headers: { Range: "bytes=0-99" } });
+    return {
+      status: response.status,
+      type: response.headers.get("content-type"),
+      range: response.headers.get("content-range"),
+      length: Number(response.headers.get("content-length")),
+    };
+  }, src);
+  check(ranged.status === 206 && ranged.length === 100 && (ranged.type || "").includes("audio"), `range response ${JSON.stringify(ranged)}`);
   await page.getByRole("button", { name: "0.75x" }).click();
   const rate = await page.locator("audio").evaluate((audio) => audio.playbackRate);
   check(rate === 0.75, `playback rate ${rate}`);
@@ -118,14 +194,32 @@ async function runChromium() {
   await page.getByRole("link", { name: "書架" }).click();
   await page.getByRole("button", { name: "打開聽故事" }).waitFor();
   await shot(page, "mini-player-ipad-portrait");
+  await assertShelfClearsPlayer(page, "shelf ipad portrait");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await assertShelfClearsPlayer(page, "shelf laptop 1440");
+  await page.setViewportSize({ width: 1024, height: 1366 });
+  await page.getByRole("button", { name: "✕ 關閉" }).click();
+  await page.getByRole("button", { name: "打開聽故事" }).waitFor({ state: "hidden" });
+  const session = await page.evaluate(() => ({
+    paused: document.querySelector("audio")?.paused !== false,
+    metadata: navigator.mediaSession?.metadata,
+    state: navigator.mediaSession?.playbackState,
+  }));
+  check(session.paused && !session.metadata && session.state === "none", `mini player dismissed ${JSON.stringify(session)}`);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "延伸書單" }).waitFor();
+  check((await page.getByRole("button", { name: "打開聽故事" }).count()) === 0, "mini player stays hidden after reload");
+  await page.setViewportSize({ width: 1024, height: 1366 });
 
   await page.getByRole("button", { name: "打開 Tremendous tractors" }).click();
   await page.getByRole("button", { name: "一起讀" }).click();
   await page.getByText("共 6 頁").waitFor();
   await page.waitForFunction(() => {
     const audio = document.querySelector("audio");
-    return Boolean(audio && !audio.paused);
+    return Boolean(audio && !audio.paused && (audio.currentSrc || audio.src).includes("/picture-shelf/media/mockaudio-"));
   });
+  await assertSpreadAbovePlayer(page, "along ipad portrait");
+  await shot(page, "along-ipad-portrait");
   await page.getByRole("button", { name: "離開" }).click();
 
   await page.locator("a.brand").click();
@@ -156,6 +250,28 @@ async function runChromium() {
   await page.getByText("共 6 頁").waitFor();
   await page.getByText("橫放雙頁").waitFor();
   await shot(page, "reader-ipad-landscape");
+  await page.getByRole("button", { name: "離開" }).click();
+
+  await page.getByRole("button", { name: "一起讀" }).click();
+  await page.getByText("共 6 頁").waitFor();
+  await assertSpreadAbovePlayer(page, "along ipad landscape");
+  await shot(page, "along-ipad-landscape");
+  await page.getByRole("button", { name: "離開" }).click();
+
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.getByRole("button", { name: "一起讀" }).click();
+  await page.getByText("共 6 頁").waitFor();
+  await page.waitForFunction(() => {
+    const audio = document.querySelector("audio");
+    return Boolean(audio && (audio.currentSrc || "").includes("/picture-shelf/media/mockaudio-") && audio.currentTime > 0);
+  });
+  await assertSpreadAbovePlayer(page, "along laptop 1024x600");
+  await shot(page, "along-laptop-1024");
+  await page.getByRole("button", { name: "全螢幕", exact: true }).click();
+  await page.getByRole("button", { name: "離開全螢幕" }).waitFor();
+  await page.getByRole("button", { name: "離開全螢幕" }).click();
+  await page.getByRole("button", { name: "全螢幕", exact: true }).waitFor();
+  await assertSpreadAbovePlayer(page, "along laptop after fullscreen");
   await page.getByRole("button", { name: "離開" }).click();
 
   await page.locator("a.brand").click();

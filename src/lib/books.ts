@@ -11,6 +11,7 @@ export type MediaFile = {
   size: number | null;
   modifiedTime: string | null;
   role: Role;
+  thumbnailLink?: string;
 };
 
 export type Book = {

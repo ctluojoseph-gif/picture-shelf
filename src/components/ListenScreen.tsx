@@ -3,6 +3,7 @@
 import Link from "./Link";
 import { RateRepeatSleep, formatClock, usePlayer } from "./Player";
 import { useKid } from "./kid";
+import { CoverImage } from "./CoverImage";
 import { useShelf } from "./session";
 import { buildQueue } from "./model";
 
@@ -38,7 +39,7 @@ export function ListenScreen({ bookId }: { bookId: string }) {
     <main className="page listen-page">
       <section>
         <Link href="/" className="ghost">書架</Link>
-        {active?.coverUrl || book?.coverUrl ? <img className="cover-hero" src={(player.track?.coverUrl || book?.coverUrl) ?? ""} alt="" /> : <div className="listen-fallback" />}
+        {book ? <CoverImage book={book} eager className="cover-hero" /> : <div className="listen-fallback" />}
         <h2 style={{ fontFamily: "var(--serif)", fontSize: "2rem", marginBottom: 0 }}>{player.track?.title || book?.title || "聽故事"}</h2>
         <p style={{ color: "var(--ink-soft)" }}>{player.track?.subtitle || (home?.source === "sample" ? "示範朗讀。接上雲端硬碟後會換成這本的音檔。" : "朗讀")}</p>
         <input
@@ -52,6 +53,7 @@ export function ListenScreen({ bookId }: { bookId: string }) {
           onChange={(event) => player.seekTo(Number(event.target.value))}
         />
         <p>{formatClock(player.current)} / {formatClock(player.duration)}</p>
+        {player.mediaError ? <p className="warn" role="alert">{player.mediaError}</p> : null}
         <div className="transport">
           <button onClick={() => player.seekBy(-10)}>倒退 10 秒</button>
           <button onClick={() => player.prev()}>上一本</button>
@@ -82,7 +84,7 @@ export function ListenScreen({ bookId }: { bookId: string }) {
         <div className="playlist">
           {booksInOrder.map((item) => (
             <button key={item.id} className={player.track?.bookId === item.id ? "on" : ""} onClick={() => ensurePlaying(item.id)}>
-              {item.coverUrl ? <img src={item.coverUrl} alt="" /> : <span className="mini-fallback" />}
+              <CoverImage book={item} />
               <span>
                 <strong>{item.label} {item.title}</strong>
                 <small style={{ display: "block", color: "var(--ink-soft)" }}>{item.audios.length > 1 ? `${item.audios.length} 段朗讀` : "朗讀"}</small>

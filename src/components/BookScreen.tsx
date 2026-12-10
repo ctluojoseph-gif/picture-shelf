@@ -6,6 +6,7 @@ import { useRouter } from "@/lib/nav";
 import { Reader } from "./Reader";
 import { useKid } from "./kid";
 import { usePlayer } from "./Player";
+import { CoverImage } from "./CoverImage";
 import { useShelf } from "./session";
 import { buildQueue, type PresentedBook, type Progress } from "./model";
 
@@ -108,7 +109,7 @@ export function BookScreen({ bookId, initialMode }: { bookId: string; initialMod
         </div>
       </header>
       <section className="book-hero">
-        {book.coverUrl ? <img className="cover-hero" src={book.coverUrl} alt="" /> : <div className="cover-hero cover-fallback" />}
+        <CoverImage book={book} eager className="cover-hero" />
         <div className="book-copy">
           <p>{book.intro ? "先看這個" : `第 ${book.label || book.order} 本`}</p>
           <h2>{book.title}</h2>
@@ -194,7 +195,8 @@ export function BookScreen({ bookId, initialMode }: { bookId: string; initialMod
 function StoryVideo({ file, poster }: { file: { id: string; url: string }; poster?: string }) {
   const [started, setStarted] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const drive = file.url.includes("googleapis.com");
+  const drive = !file.id.startsWith("mock");
+  const [failed, setFailed] = useState(false);
   if (!started) {
     return (
       <button className="story-video video-start" type="button" onClick={() => setStarted(true)}>
@@ -213,6 +215,8 @@ function StoryVideo({ file, poster }: { file: { id: string; url: string }; poste
     );
   }
   return (
+    <>
+    {failed ? <p className="warn">影片載入失敗。請再按一次播放影片。</p> : null}
     <video
       className="story-video"
       src={file.url}
@@ -226,7 +230,9 @@ function StoryVideo({ file, poster }: { file: { id: string; url: string }; poste
       }}
       onError={() => {
         if (drive) setFallback(true);
+        else setFailed(true);
       }}
     />
+    </>
   );
 }

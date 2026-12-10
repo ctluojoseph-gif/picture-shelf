@@ -26,3 +26,8 @@ export function asset(path: string): string {
   const suffix = path.startsWith("/") ? path : `/${path}`;
   return `${BASE_PATH}${suffix}`;
 }
+
+/** Same-origin URL the service worker proxies to Drive with an Authorization header. */
+export function mediaPath(fileId: string): string {
+  return asset(`/media/${encodeURIComponent(fileId)}`);
+}
