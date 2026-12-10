@@ -36,7 +36,13 @@ function audioMimes(ext: string, mimeType?: string | null): string[] {
   return list.filter(Boolean);
 }
 
+function blockedByMime(file: Named): boolean {
+  const mime = (file.mimeType || "").toLowerCase();
+  return /flv|x-ms-wmv|x-msvideo|x-ms-wma|realmedia|realaudio|realvideo|x-pn-real/.test(mime);
+}
+
 export function isPlayableAudio(file: Named): boolean {
+  if (blockedByMime(file)) return false;
   const ext = extension(file.name);
   if (AUDIO_BAD.has(ext)) return false;
   const mimes = audioMimes(ext, file.mimeType);
@@ -46,6 +52,7 @@ export function isPlayableAudio(file: Named): boolean {
 }
 
 export function isPlayableVideo(file: Named): boolean {
+  if (blockedByMime(file)) return false;
   const ext = extension(file.name);
   if (VIDEO_BAD.has(ext)) return false;
   const hinted = (file.mimeType || "").toLowerCase();

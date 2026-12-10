@@ -33,6 +33,12 @@ async function proxyMedia(request, url) {
   if (range) headers.set("range", range);
   const sample = samplePath(fileId);
   if (sample) return fetch(new URL(sample, self.location.origin), { headers });
+  if (fileId.startsWith("mockmpg-") || fileId.startsWith("mockmov-")) {
+    return new Response(new Uint8Array([0, 0, 1, 186]), {
+      status: 200,
+      headers: { "content-type": "video/mpeg", "content-length": "4" },
+    });
+  }
   if (!/^[A-Za-z0-9_-]{8,200}$/.test(fileId)) return new Response("bad id", { status: 400 });
   if (!token) return new Response("missing token", { status: 401 });
   headers.set("authorization", `Bearer ${token}`);

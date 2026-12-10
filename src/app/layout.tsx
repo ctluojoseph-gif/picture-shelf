@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { HISTORY_BOOT, INAPP_BOOT } from "@/lib/in-app-browser";
 import { KidState } from "@/components/kid";
 import { NavProvider } from "@/lib/nav";
 import { PlayerProvider } from "@/components/Player";
@@ -29,6 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="zh-Hant">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: HISTORY_BOOT }} />
+        <script dangerouslySetInnerHTML={{ __html: INAPP_BOOT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link

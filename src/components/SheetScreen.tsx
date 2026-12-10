@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "./Link";
+import { BackBar } from "./BackBar";
 import { loadPdf, type LoadedPdf } from "@/lib/pdf";
 import { useShelf } from "./session";
 
@@ -38,9 +38,9 @@ export function SheetScreen({ bookId, fileId }: { bookId: string; fileId: string
   }, [file?.url, headerKey, file]);
 
   return (
-    <main className="page sheet-page">
+    <main className="page sheet-page has-back">
+      <BackBar />
       <header className="topbar no-print">
-        <Link href={`/book/${encodeURIComponent(bookId)}`} className="ghost">回到這本書</Link>
         <button className="solid" onClick={() => window.print()}>列印</button>
       </header>
       {!file && !shelf.home ? <p>正在打開學習單…</p> : null}

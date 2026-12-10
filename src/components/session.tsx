@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { clientIdReady } from "@/lib/config";
 import { buildCatalog, presentShelves, readCatalogCache, writeCatalogCache, type StoredCatalog } from "@/lib/catalog";
 import { createGoogleDrive, createSampleDrive, type DriveClient } from "@/lib/drive";
-import { getAccessToken, requestAccessToken, revokeAccessToken, tokenExpiresAt } from "@/lib/google-auth";
+import { getAccessToken, publishAccessToken, requestAccessToken, restoreAccessToken, revokeAccessToken, tokenExpiresAt } from "@/lib/google-auth";
 import { applyStoredProgress, getProgressMap, hydrateProgress, subscribeProgress } from "@/lib/progress-store";
 import type { HomeData, Progress } from "./model";
 
@@ -93,22 +93,31 @@ export function ShelfProvider({ children }: { children: React.ReactNode }) {
       void open(createSampleDrive());
       return;
     }
-    if (mode === "drive" && clientIdReady()) {
-      void requestAccessToken("")
-        .then((token) => {
-          if (!token) {
+    if (mode === "drive") {
+      const saved = restoreAccessToken();
+      if (saved) {
+        publishAccessToken(saved);
+        setTokenTick((value) => value + 1);
+        void open(createGoogleDrive(() => getAccessToken()));
+        return;
+      }
+      if (clientIdReady()) {
+        void requestAccessToken("")
+          .then((token) => {
+            if (!token) {
+              setStatus("signin");
+              setError("登入過期了，請再按一次。");
+              return;
+            }
+            setTokenTick((value) => value + 1);
+            return open(createGoogleDrive(() => getAccessToken()));
+          })
+          .catch(() => {
             setStatus("signin");
-            setError("登入過期了，請再按一次。");
-            return;
-          }
-          setTokenTick((value) => value + 1);
-          return open(createGoogleDrive(() => getAccessToken()));
-        })
-        .catch(() => {
-          setStatus("signin");
-          setError("Google 登入元件沒有載入。");
-        });
-      return;
+            setError("Google 登入元件沒有載入。");
+          });
+        return;
+      }
     }
     setStatus("signin");
     // open is stable enough for the first mount; later calls come from buttons.

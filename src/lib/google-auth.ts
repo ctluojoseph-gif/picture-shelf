@@ -32,10 +32,36 @@ declare global {
 
 export type AccessToken = { accessToken: string; expiresAt: number };
 
+export const TOKEN_STORAGE_KEY = "picture-shelf-token";
+
 let client: TokenClient | null = null;
 let pending: ((token: AccessToken | null) => void) | null = null;
-let current: AccessToken | null = null;
+let current: AccessToken | null = readStoredToken();
 const listeners = new Set<(token: string) => void>();
+
+function readStoredToken(): AccessToken | null {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AccessToken;
+    if (!parsed?.accessToken || !parsed.expiresAt) return null;
+    if (parsed.expiresAt < Date.now() + 15_000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(token: AccessToken | null) {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    if (!token) sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    else sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(token));
+  } catch {
+    /* private mode can refuse storage; the in-memory token still works */
+  }
+}
 
 function loadScript(): Promise<void> {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
@@ -73,6 +99,7 @@ async function tokenClient(): Promise<TokenClient> {
         }
         const expiresIn = Number(response.expires_in ?? 3600);
         current = { accessToken: response.access_token, expiresAt: Date.now() + expiresIn * 1000 };
+        writeStoredToken(current);
         listeners.forEach((listener) => listener(current!.accessToken));
         publishAccessToken(current.accessToken);
         done?.(current);
@@ -85,6 +112,13 @@ async function tokenClient(): Promise<TokenClient> {
     });
   }
   return client;
+}
+
+export function restoreAccessToken(): string {
+  const stored = readStoredToken();
+  if (!stored) return "";
+  current = stored;
+  return stored.accessToken;
 }
 
 export function getAccessToken(): string {
@@ -117,6 +151,7 @@ export async function requestAccessToken(prompt: "" | "consent"): Promise<Access
 export function revokeAccessToken(): void {
   const token = current?.accessToken;
   current = null;
+  writeStoredToken(null);
   if (token && window.google?.accounts?.oauth2) {
     window.google.accounts.oauth2.revoke(token, () => undefined);
   }

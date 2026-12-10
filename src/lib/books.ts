@@ -59,10 +59,51 @@ export function roleFromFolderName(name: string): Role | null {
   return null;
 }
 
+const BAD_VIDEO_MIME = /flv|x-ms-wmv|x-msvideo|realvideo|realmedia|x-pn-realmedia/i;
+const BAD_AUDIO_MIME = /x-ms-wma|realaudio|x-pn-realaudio|vnd\.rn-realaudio/i;
+const PLAYABLE_MARK = /\s*[（(]可播放[）)]$/;
+
+function fileParts(name: string): { key: string; ext: string; converted: boolean; display: string } {
+  const trimmed = name.trim();
+  const extMatch = /\.([A-Za-z0-9]{1,8})$/.exec(trimmed);
+  const ext = (extMatch?.[1] || "").toLowerCase();
+  let stem = (ext ? trimmed.slice(0, -(ext.length + 1)) : trimmed).trim();
+  const converted = PLAYABLE_MARK.test(stem);
+  if (converted) stem = stem.replace(PLAYABLE_MARK, "").trim();
+  return { key: stem.toLowerCase(), ext, converted, display: converted && ext ? `${stem}.${ext}` : converted ? stem : trimmed };
+}
+
+export function preferConvertedMedia<T extends { name: string; mimeType?: string; role: Role }>(files: T[]): T[] {
+  const parsed = files.map((file) => ({ file, ...fileParts(file.name) }));
+  const isMedia = (role: Role) => role === "audio" || role === "video";
+  const convertedKeys = new Set(parsed.filter((item) => item.converted && isMedia(item.file.role)).map((item) => item.key));
+  const mp3Keys = new Set(
+    parsed
+      .filter((item) => isMedia(item.file.role) && (item.ext === "mp3" || (item.file.mimeType || "").toLowerCase() === "audio/mpeg"))
+      .map((item) => item.key),
+  );
+  const kept: T[] = [];
+  for (const item of parsed) {
+    const mime = (item.file.mimeType || "").toLowerCase();
+    const wma = item.ext === "wma" || /x-ms-wma/.test(mime);
+    if (isMedia(item.file.role) && !item.converted && convertedKeys.has(item.key)) continue;
+    if (isMedia(item.file.role) && wma && mp3Keys.has(item.key)) continue;
+    kept.push(item.converted ? { ...item.file, name: item.display } : item.file);
+  }
+  return kept;
+}
+
 export function classifyFile(name: string, mimeType: string, folderRole: Role | null): Role {
   const mime = (mimeType || "").toLowerCase();
-  if (mime.startsWith("video/") || /\.(mp4|m4v|mov|webm|wmv|avi|flv|rm|rmvb)$/i.test(name)) return "video";
-  if (mime.startsWith("audio/") || /\.(mp3|m4a|m4b|wav|aac|ogg|opus|flac|wma|ra|ram|asf|aiff|aif|mid|midi)$/i.test(name)) return "audio";
+  const ext = (name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || "").toLowerCase();
+  const badVideo = BAD_VIDEO_MIME.test(mime);
+  const badAudio = BAD_AUDIO_MIME.test(mime);
+  if (folderRole === "audio" && !badVideo) {
+    const audioLike = badAudio || mime.startsWith("audio/") || mime === "video/mp4" || mime === "audio/mp4" || ["mp3", "m4a", "m4b", "aac", "wav", "ogg", "opus", "flac", "wma", "mp4", "m4v"].includes(ext);
+    if (audioLike) return "audio";
+  }
+  if (mime.startsWith("video/") || badVideo || /^(mp4|m4v|mov|webm|wmv|avi|flv|rm|rmvb|mpg|mpeg|qt|mkv)$/.test(ext)) return "video";
+  if (mime.startsWith("audio/") || badAudio || /^(mp3|m4a|m4b|wav|aac|ogg|opus|flac|wma|ra|ram|asf|aiff|aif|mid|midi)$/.test(ext)) return "audio";
   const pdf = mime === "application/pdf" || mime === "application/x-pdf" || /\.pdf$/i.test(name);
   if (pdf) {
     if (WORKSHEET.test(name) || folderRole === "worksheet") return "worksheet";

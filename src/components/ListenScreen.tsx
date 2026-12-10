@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "./Link";
+import { BackBar } from "./BackBar";
 import { useRouter } from "@/lib/nav";
 import { RateRepeatSleep, formatClock, usePlayer } from "./Player";
 import { useKid } from "./kid";
@@ -40,20 +40,32 @@ export function ListenScreen({ bookId }: { bookId: string }) {
 
   const booksInOrder = shelfBooks.filter((item) => item.audios.length > 0);
 
-  if (!home) return <main className="page">正在打開朗讀…</main>;
+  if (!home) {
+    return (
+      <>
+        <BackBar />
+        <main className="page has-back">
+          <p>正在打開朗讀…</p>
+        </main>
+      </>
+    );
+  }
   if (!book) {
     return (
-      <main className="page">
-        <p>找不到這本書。</p>
-        <Link href="/" className="solid">書架</Link>
-      </main>
+      <>
+        <BackBar />
+        <main className="page has-back">
+          <p>找不到這本書。</p>
+        </main>
+      </>
     );
   }
 
   return (
-    <main className="page listen-page">
+    <>
+    <BackBar />
+    <main className="page listen-page has-back">
       <section>
-        <Link href="/" className="ghost">書架</Link>
         {playingBook ? <CoverImage book={playingBook} eager className="cover-hero" /> : <div className="listen-fallback" />}
         <h2 style={{ fontFamily: "var(--serif)", fontSize: "2rem", marginBottom: 0 }}>{player.track?.title || playingBook?.title || "聽故事"}</h2>
         <p style={{ color: "var(--ink-soft)" }}>{player.track?.subtitle || (home?.source === "sample" ? "示範朗讀。接上雲端硬碟後會換成這本的音檔。" : "朗讀")}</p>
@@ -119,5 +131,6 @@ export function ListenScreen({ bookId }: { bookId: string }) {
         </div>
       </section>
     </main>
+    </>
   );
 }

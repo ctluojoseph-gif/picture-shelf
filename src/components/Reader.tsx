@@ -125,7 +125,7 @@ export function Reader({
   return (
     <div className="reader" ref={rootRef}>
       <div className="reader-bar">
-        <button className="ghost" onClick={onClose}>離開</button>
+        <button className="ghost" onClick={onClose}>‹ 返回</button>
         <h2>{title}</h2>
         <button className="ghost" onClick={() => void fullscreen()} aria-pressed={fullscreenOn}>
           {fullscreenOn ? "離開全螢幕" : "全螢幕"}

@@ -5,7 +5,9 @@ import { BASE_PATH } from "./config";
 
 type LocationState = { pathname: string; search: string; ready: boolean };
 
-type NavValue = LocationState & { push: (href: string) => void };
+type NavValue = LocationState & { push: (href: string) => void; back: () => void };
+
+type ShelfHistory = { shelf?: number; index?: number };
 
 const NavContext = createContext<NavValue | null>(null);
 
@@ -33,24 +35,42 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
   const [loc, setLoc] = useState<LocationState>({ pathname: "/", search: "", ready: false });
 
   useEffect(() => {
+    const state = window.history.state as ShelfHistory | null;
+    if (!state?.shelf) window.history.replaceState({ shelf: 1, index: 0 }, "", window.location.href);
     const read = () => {
       const next = readWindow();
       setLoc({ ...next, ready: true });
     };
     read();
+    window.addEventListener("shelf-pop", read);
     window.addEventListener("popstate", read);
-    return () => window.removeEventListener("popstate", read);
+    return () => {
+      window.removeEventListener("shelf-pop", read);
+      window.removeEventListener("popstate", read);
+    };
   }, []);
 
   const value = useMemo<NavValue>(() => {
+    const push = (href: string) => {
+      const url = toHref(href);
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (current !== url) {
+        const index = Number((window.history.state as ShelfHistory | null)?.index ?? 0) + 1;
+        window.history.pushState({ shelf: 1, index }, "", url);
+      }
+      const next = readWindow();
+      setLoc({ ...next, ready: true });
+    };
     return {
       ...loc,
-      push: (href: string) => {
-        const url = toHref(href);
-        const current = `${window.location.pathname}${window.location.search}`;
-        if (current !== url) window.history.pushState({}, "", url);
-        const next = readWindow();
-        setLoc({ ...next, ready: true });
+      push,
+      back: () => {
+        const state = window.history.state as ShelfHistory | null;
+        if (state?.shelf && Number(state.index) > 0) {
+          window.history.back();
+          return;
+        }
+        push("/");
       },
     };
   }, [loc]);
@@ -72,9 +92,9 @@ export function useSearchParams(): URLSearchParams {
   return new URLSearchParams(useNav().search);
 }
 
-export function useRouter(): { push: (href: string) => void } {
-  const { push } = useNav();
-  return { push };
+export function useRouter(): { push: (href: string) => void; back: () => void } {
+  const { push, back } = useNav();
+  return { push, back };
 }
 
 export function useNavReady(): boolean {

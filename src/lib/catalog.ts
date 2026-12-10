@@ -3,6 +3,7 @@ import {
   classifyFile,
   compareBooks,
   parseFolderName,
+  preferConvertedMedia,
   presentBook,
   roleFromFolderName,
   type Book,
@@ -61,7 +62,7 @@ async function scanBook(client: DriveClient, folderId: string): Promise<MediaFil
     const role = classifyFile(child.name, child.mimeType, null);
     if (role !== "other") files.push(toMedia(child, role));
   }
-  return files;
+  return preferConvertedMedia(files);
 }
 
 export async function buildCatalog(
@@ -129,8 +130,10 @@ export function presentShelves(catalog: StoredCatalog, client: DriveClient): { i
 
 const memory = new Map<string, StoredCatalog>();
 
+const CATALOG_CACHE_VERSION = "v2";
+
 function cacheKey(source: StoredCatalog["source"]): string {
-  return `picture-shelf-catalog-${source}`;
+  return `picture-shelf-catalog-${CATALOG_CACHE_VERSION}-${source}`;
 }
 
 export async function readCatalogCache(source: StoredCatalog["source"]): Promise<StoredCatalog | null> {

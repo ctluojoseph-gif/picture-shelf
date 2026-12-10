@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "./Link";
+import { BackBar } from "./BackBar";
 import { useRouter } from "@/lib/nav";
 import { Reader } from "./Reader";
 import { useKid } from "./kid";
@@ -84,26 +85,35 @@ export function BookScreen({ bookId, initialMode }: { bookId: string; initialMod
 
   if (error) {
     return (
-      <main className="page">
+      <main className="page has-back">
+        <BackBar />
         <p>{error}</p>
-        <Link href="/" className="solid">回書架</Link>
       </main>
     );
   }
-  if (!data) return <main className="page">正在打開這本書…</main>;
+  if (!data) {
+    return (
+      <main className="page has-back">
+        <BackBar />
+        <p>正在打開這本書…</p>
+      </main>
+    );
+  }
   const book = data.book;
   const progress = data.progress;
+  const reading = mode === "read" || mode === "along";
 
   return (
-    <main className="page">
+    <main className="page has-back">
+      {reading ? null : <BackBar />}
       <header className="topbar">
-        <Link href="/" className="brand">
+        <div className="brand">
           <span className="mark" aria-hidden />
           <span>
             <h1>書架</h1>
             <p>{book.label} {book.title}</p>
           </span>
-        </Link>
+        </div>
         <div className="top-actions">
           <button className={kid ? "solid" : "ghost"} onClick={() => setKid(!kid)}>{kid ? "小朋友" : "家長"}</button>
         </div>
@@ -158,6 +168,12 @@ export function BookScreen({ bookId, initialMode }: { bookId: string; initialMod
           <section className="panel">
             <h3>這本書的檔案</h3>
             <p className="stats">資料夾名稱：{book.folderName}</p>
+            {book.audios.length || book.videos.length ? (
+              <ul className="file-names">
+                {book.audios.map((file) => <li key={file.id}>{file.name}</li>)}
+                {book.videos.map((file) => <li key={file.id}>{file.name}</li>)}
+              </ul>
+            ) : null}
             {data.source === "drive" ? <p><a href={book.folderUrl} target="_blank" rel="noreferrer">在 Google 雲端硬碟開啟這個資料夾</a></p> : null}
             {book.extras.length ? (
               <div className="row-list">
@@ -183,7 +199,7 @@ export function BookScreen({ bookId, initialMode }: { bookId: string; initialMod
           initialPage={progress?.lastPage ?? 1}
           onClose={() => {
             setReaderMode(null);
-            router.push(`/book/${encodeURIComponent(book.id)}`);
+            router.back();
           }}
           onPage={(page) => rememberPage(page)}
         />
@@ -192,25 +208,26 @@ export function BookScreen({ bookId, initialMode }: { bookId: string; initialMod
   );
 }
 
-function StoryVideo({ file, poster }: { file: { id: string; url: string }; poster?: string }) {
+function StoryVideo({ file, poster }: { file: { id: string; name: string; url: string }; poster?: string }) {
   const [started, setStarted] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const drive = !file.id.startsWith("mock");
+  const localClip = file.id.startsWith("mockvideo-");
   const [failed, setFailed] = useState(false);
   if (!started) {
     return (
       <button className="story-video video-start" type="button" onClick={() => setStarted(true)}>
         播放影片
+        <span>{file.name}</span>
       </button>
     );
   }
-  if (fallback && drive) {
+  if (fallback) {
     return (
       <iframe
         className="story-video drive-frame"
         src={`https://drive.google.com/file/d/${encodeURIComponent(file.id)}/preview`}
         allow="autoplay"
-        title="影片"
+        title={file.name || "影片"}
       />
     );
   }
@@ -229,8 +246,8 @@ function StoryVideo({ file, poster }: { file: { id: string; url: string }; poste
         if (node) node.setAttribute("referrerpolicy", "no-referrer");
       }}
       onError={() => {
-        if (drive) setFallback(true);
-        else setFailed(true);
+        if (localClip) setFailed(true);
+        else setFallback(true);
       }}
     />
     </>

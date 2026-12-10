@@ -87,6 +87,8 @@ async function runChromium() {
   await page.getByText(/0 \/ 50/).waitFor();
   await page.getByText(/0 \/ 38/).waitFor();
   check(await page.getByText("這是示範書架。").isVisible(), "sample banner");
+  const cacheKeys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("catalog")));
+  check(cacheKeys.length === 1 && cacheKeys[0] === "picture-shelf-catalog-v2-sample", `catalog cache ${cacheKeys.join(",")}`);
   const tractorCard = page.locator("article", { has: page.getByRole("button", { name: "打開 Tremendous tractors" }) });
   await tractorCard.locator("img").waitFor({ timeout: 20000 });
   const coverWidth = await tractorCard.locator("img").evaluate((img) => img.naturalWidth);
@@ -150,7 +152,7 @@ async function runChromium() {
   );
   await page.getByRole("button", { name: "下一頁" }).click();
   await page.getByText("第 2 頁，共 6 頁").waitFor();
-  await page.getByRole("button", { name: "離開" }).click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
   await page.getByText("讀過 1 次").waitFor();
   await page.getByText("讀到第 2 頁").waitFor();
 
@@ -191,7 +193,10 @@ async function runChromium() {
   await page.getByRole("button", { name: "暫停" }).click();
   await page.waitForFunction(() => document.querySelector("audio")?.paused === true);
 
-  await page.getByRole("link", { name: "書架" }).click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => location.pathname.includes("/book/") && !location.search.includes("mode="));
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => /\/picture-shelf\/?$/.test(location.pathname));
   await page.getByRole("button", { name: "打開聽故事" }).waitFor();
   await shot(page, "mini-player-ipad-portrait");
   await assertShelfClearsPlayer(page, "shelf ipad portrait");
@@ -220,9 +225,10 @@ async function runChromium() {
   });
   await assertSpreadAbovePlayer(page, "along ipad portrait");
   await shot(page, "along-ipad-portrait");
-  await page.getByRole("button", { name: "離開" }).click();
-
-  await page.locator("a.brand").click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => location.pathname.includes("/book/") && !location.search.includes("mode="));
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => /\/picture-shelf\/?$/.test(location.pathname));
   const card = page.locator("article", { has: page.getByRole("button", { name: "打開 Tremendous tractors" }) });
   await card.getByRole("button", { name: "收藏" }).click();
   await card.getByRole("button", { name: "取消收藏" }).waitFor();
@@ -250,13 +256,13 @@ async function runChromium() {
   await page.getByText("共 6 頁").waitFor();
   await page.getByText("橫放雙頁").waitFor();
   await shot(page, "reader-ipad-landscape");
-  await page.getByRole("button", { name: "離開" }).click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
 
   await page.getByRole("button", { name: "一起讀" }).click();
   await page.getByText("共 6 頁").waitFor();
   await assertSpreadAbovePlayer(page, "along ipad landscape");
   await shot(page, "along-ipad-landscape");
-  await page.getByRole("button", { name: "離開" }).click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
 
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.getByRole("button", { name: "一起讀" }).click();
@@ -272,16 +278,18 @@ async function runChromium() {
   await page.getByRole("button", { name: "離開全螢幕" }).click();
   await page.getByRole("button", { name: "全螢幕", exact: true }).waitFor();
   await assertSpreadAbovePlayer(page, "along laptop after fullscreen");
-  await page.getByRole("button", { name: "離開" }).click();
-
-  await page.locator("a.brand").click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => location.pathname.includes("/book/") && !location.search.includes("mode="));
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => /\/picture-shelf\/?$/.test(location.pathname));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("link", { name: "設定" }).first().click();
   await page.getByRole("heading", { name: "第一次使用：建立 Google 登入" }).waitFor();
   check((await page.locator("body").innerText()).includes("https://ctluojoseph-gif.github.io"), "settings show javascript origin");
   check((await page.locator("body").innerText()).includes("ctluo.joseph@gmail.com"), "settings name the test user");
   const diag = await page.locator(".diag-list").innerText();
-  check(diag.includes("013") && diag.includes("好餓的毛毛蟲 中文.wma"), "settings lists the wma-only book");
+  check(diag.includes("017") && diag.includes("袋鼠媽媽.wma"), "settings lists the wma-only book");
+  check(!diag.includes("好餓的毛毛蟲"), "a wma with an mp3 copy stays off the unsupported list");
   check(!diag.includes("Brown Bear"), "a book with a playable track stays off the unsupported list");
   await page.locator(".diag-list").scrollIntoViewIfNeeded();
   await shot(page, "settings-diagnostics");
@@ -311,15 +319,18 @@ async function runChromium() {
   const preferred = await page.locator("audio").evaluate((audio) => audio.currentSrc || audio.src);
   check(preferred.includes("/media/mockaudio-") && !preferred.includes("mockwma-"), `playable format is used first ${preferred}`);
   await page.getByRole("button", { name: /Very Hungry Caterpillar/ }).click();
-  await page.getByRole("alert").filter({ hasText: "這個檔案是 WMA 格式，瀏覽器無法播放" }).first().waitFor();
-  await page.getByRole("heading", { name: "Brown Bear, Brown Bear, What Do You See" }).waitFor();
+  await page.getByRole("heading", { name: "The Very Hungry Caterpillar" }).waitFor();
+  await page.waitForFunction(() => (document.querySelector("audio")?.currentSrc || "").includes("mockaudio-14BaijObyzM_FVh94q8dw5DLxTcJqe_Di"));
   const still = await page.locator("audio").evaluate((audio) => audio.currentSrc || audio.src);
-  check(still.includes("/media/mockaudio-") && !still.includes("mockwma-"), `wma was not played ${still}`);
+  check(still.includes("/media/mockaudio-14BaijObyzM_FVh94q8dw5DLxTcJqe_Di") && !still.includes("mockwma-"), `mp3 copy plays instead of wma ${still}`);
+  check(!(await page.locator("body").innerText()).includes("好餓的毛毛蟲 中文.wma"), "wma hidden when an mp3 with the same name exists");
+  check(!(await page.locator("body").innerText()).includes("（可播放）"), "converted names drop the playable suffix");
   await page.getByRole("button", { name: /Ten Fat Sausages/ }).click();
   await page.getByRole("heading", { name: "Ten Fat Sausages" }).waitFor();
   await page.getByRole("button", { name: "下一本" }).click();
-  await page.getByRole("heading", { name: "Today is Monday" }).waitFor();
-  check(true, "auto-advance skips the wma-only book");
+  await page.getByRole("heading", { name: "The Very Hungry Caterpillar" }).waitFor();
+  const advanced = await page.locator("audio").evaluate((audio) => audio.currentSrc || audio.src);
+  check(advanced.includes("/media/mockaudio-14BaijObyzM_FVh94q8dw5DLxTcJqe_Di"), `auto-advance uses the mp3 copy ${advanced}`);
   await shot(page, "listen-playlist-laptop");
 
   await page.goto(`${base}/book/${tractor.id}/`, { waitUntil: "networkidle" });
@@ -331,8 +342,154 @@ async function runChromium() {
   await page.waitForFunction(() => document.querySelector(".sheet-pages canvas"));
   check(true, "worksheet pdf rendered");
 
+  await runExtra(browser);
   if (errors.length) failures.push(`page errors: ${errors.join(" | ")}`);
   await browser.close();
+}
+
+async function runExtra(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const docs = [];
+  const auth = [];
+  page.on("request", (req) => {
+    if (req.resourceType() === "document") docs.push(req.url());
+    if (/accounts\.google\.com|gsi\/client/.test(req.url())) auth.push(req.url());
+  });
+  await page.goto(`${base}/?mock=1`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => sessionStorage.setItem("shelf-mode", "sample"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "廖彩杏書單" }).waitFor();
+  await page.getByText(/0 \/ 50/).waitFor();
+  const afterLoad = docs.length;
+
+  await page.getByLabel("搜尋書名").fill("Wheels");
+  await page.getByRole("button", { name: "打開 The Wheels On The Bus" }).click();
+  await page.locator(".file-names").waitFor();
+  const names = await page.locator(".file-names").innerText();
+  check(names.includes("If You Take A Mouse To School.mp4"), `audio-folder mp4 is kept ${names}`);
+  check(!names.includes("（可播放）") && !names.includes("If You Take A Mouse To School.wma"), `original audio hidden ${names}`);
+  check(docs.length === afterLoad, `book navigation did not reload ${docs.length - afterLoad}`);
+  await page.goBack();
+  await page.getByRole("heading", { name: "廖彩杏書單" }).waitFor();
+  await page.goForward();
+  await page.getByRole("heading", { name: "The Wheels On The Bus" }).waitFor();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => /\/picture-shelf\/?$/.test(location.pathname));
+  check(docs.length === afterLoad && auth.length === 0, "back and forward stayed inside the app without Google");
+
+  await page.getByLabel("搜尋書名").fill("Wheels");
+  await page.getByRole("button", { name: "打開 The Wheels On The Bus" }).click();
+  await page.locator("button.mode.listen").click();
+  await page.locator(".back-button").waitFor();
+  const placed = await page.evaluate(() => {
+    const back = document.querySelector(".back-button").getBoundingClientRect();
+    const cover = document.querySelector(".cover-hero").getBoundingClientRect();
+    return { backTop: back.top, backLeft: back.left, coverTop: cover.top, backBottom: back.bottom };
+  });
+  check(placed.backLeft < 40 && placed.coverTop >= placed.backBottom - 1, `back bar clears the cover ${JSON.stringify(placed)}`);
+  for (const size of [
+    { width: 1440, height: 900, label: "laptop" },
+    { width: 1024, height: 1366, label: "ipad" },
+    { width: 390, height: 844, label: "iphone" },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    const fit = await page.evaluate(() => {
+      const back = document.querySelector(".back-button").getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        left: back.left,
+        top: back.top,
+        width: window.innerWidth,
+      };
+    });
+    check(fit.overflow && fit.left >= 0 && fit.left < 30 && fit.top < 48, `${size.label} back button ${JSON.stringify(fit)}`);
+  }
+  await shot(page, "listen-iphone");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => location.pathname.includes("/book/") && !location.search.includes("mode="));
+  await page.getByRole("button", { name: "‹ 返回" }).click();
+  await page.waitForFunction(() => /\/picture-shelf\/?$/.test(location.pathname));
+  await page.getByRole("heading", { name: "廖彩杏書單" }).waitFor();
+  await page.getByLabel("搜尋書名").fill("Green Eggs");
+  await page.getByRole("button", { name: "打開 Green Eggs And Ham" }).click();
+  const videos = await page.locator(".file-names").innerText();
+  check(videos.includes("Green Eggs And Ham.mp4") && videos.includes("Green Eggs And Ham film.mpg"), `video names ${videos}`);
+  check(!videos.includes("（可播放）"), "converted video drops the suffix and hides the flv original");
+  await page.getByRole("button", { name: /Green Eggs And Ham film\.mpg/ }).click();
+  await page.locator("iframe.drive-frame").waitFor();
+  const frame = await page.locator("iframe.drive-frame").getAttribute("src");
+  check(Boolean(frame && frame.includes("/preview") && frame.includes("mockmpg-")), `mpg falls back to drive preview ${frame}`);
+  check(auth.length === 0, "playback fallback did not call Google");
+  await context.close();
+
+  const driveContext = await browser.newContext();
+  const drive = await driveContext.newPage();
+  const driveAuth = [];
+  drive.on("request", (req) => {
+    if (/accounts\.google\.com|gsi\/client/.test(req.url())) driveAuth.push(req.url());
+  });
+  await drive.route("https://www.googleapis.com/**", (route) => route.fulfill({ status: 401, contentType: "application/json", body: "{}" }));
+  await drive.addInitScript(() => {
+    sessionStorage.setItem("shelf-mode", "drive");
+    sessionStorage.setItem("picture-shelf-token", JSON.stringify({
+      accessToken: "ya29.fake-restored-token",
+      expiresAt: Date.now() + 50 * 60 * 1000,
+    }));
+  });
+  await drive.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await drive.waitForFunction(() => !document.body.innerText.includes("正在打開書架"));
+  check(driveAuth.length === 0, `stored token skips Google sign-in ${driveAuth.join(" ")}`);
+  await driveContext.close();
+
+  const agents = [
+    ["line", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Line/14.11.0", true],
+    ["facebook", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/450.0.0.0.0;]", false],
+    ["instagram", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 320.0.0.0.0", false],
+    ["wechat", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49", false],
+    ["webview", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", false],
+    ["google", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/335.0.0 Mobile/15E148 Safari/604.1", false],
+    ["safari", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1", false],
+    ["crios", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1", false],
+  ];
+  for (const [label, ua, line] of agents) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: ua, hasTouch: true });
+    const tab = await ctx.newPage();
+    await tab.goto(`${base}/?mock=1`, { waitUntil: "domcontentloaded" });
+    const hint = tab.getByText("請改用 Safari（或 Chrome）開啟這個網址才能登入");
+    if (label === "safari" || label === "crios") {
+      await tab.getByRole("button", { name: "用 Google 帳號開始" }).waitFor();
+      check(await hint.isHidden(), `${label} keeps the normal sign-in button`);
+    } else {
+      await hint.waitFor();
+      check(await tab.getByRole("button", { name: "用 Google 帳號開始" }).isHidden(), `${label} hides Google sign-in`);
+      await tab.getByRole("button", { name: "複製網址" }).click();
+      await tab.getByRole("button", { name: "已複製" }).waitFor();
+      if (line) {
+        await tab.waitForFunction(() => (document.querySelector("a.line-open")?.getAttribute("href") || "").includes("openExternalBrowser=1"));
+        check(await tab.locator("a.line-open").isVisible(), "line opens with openExternalBrowser=1");
+      } else {
+        check(await tab.locator("a.line-open").isHidden(), `${label} does not show the line link`);
+      }
+    }
+    const fit = await tab.evaluate(() => {
+      const card = document.querySelector(".signin .card").getBoundingClientRect();
+      const h1 = document.querySelector(".signin h1").getBoundingClientRect();
+      const mark = document.querySelector(".signin .mark").getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        cardLeft: card.left,
+        cardRight: card.right,
+        titleBelow: h1.top >= mark.bottom - 1,
+        width: window.innerWidth,
+      };
+    });
+    check(fit.overflow && fit.cardLeft >= -1 && fit.cardRight <= fit.width + 1 && fit.titleBelow, `${label} fits 390x844 ${JSON.stringify(fit)}`);
+    if (label === "line" || label === "safari") await shot(tab, `signin-iphone-${label}`);
+    await ctx.close();
+  }
 }
 
 async function runWebkit() {
@@ -346,7 +503,7 @@ async function runWebkit() {
   await page.getByRole("button", { name: "自己看" }).click();
   await page.getByText("共 6 頁").waitFor({ timeout: 15000 });
   check(true, "webkit rendered the pdf reader");
-  await page.getByRole("button", { name: "離開" }).click();
+  await page.getByRole("button", { name: "‹ 返回" }).click();
   let crashed = false;
   page.on("crash", () => {
     crashed = true;

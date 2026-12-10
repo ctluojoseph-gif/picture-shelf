@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "./Link";
+import { BackBar } from "./BackBar";
 import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_PLACEHOLDER, JAVASCRIPT_ORIGIN, clientIdReady } from "@/lib/config";
 import { useShelf } from "./session";
 import { unsupportedOnly } from "@/lib/playback";
@@ -14,7 +15,8 @@ export function SettingsScreen() {
       .filter((item) => item.files.length > 0),
   );
   return (
-    <main className="page settings">
+    <main className="page settings has-back">
+      <BackBar />
       <header className="topbar">
         <Link href="/" className="brand">
           <span className="mark" aria-hidden />

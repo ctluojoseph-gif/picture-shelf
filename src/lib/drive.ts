@@ -126,14 +126,37 @@ function sampleTree(): Map<string, DriveFile[]> {
       size: "160000",
       thumbnailLink: book.name.includes("Tremendous") ? asset("/sample/cover.png") : undefined,
     };
-    const wmaOnly = /Hungry Caterpillar/.test(book.name);
-    const audio = wmaOnly
-      ? { id: `mockwma-${book.id}`, name: "好餓的毛毛蟲 中文.wma", mimeType: "audio/x-ms-wma", size: "800000" }
-      : { id: `mockaudio-${book.id}`, name: `${title} read aloud.wav`, mimeType: "audio/wav", size: "1058400" };
+    const wav = { id: `mockaudio-${book.id}`, name: `${title} read aloud.wav`, mimeType: "audio/wav", size: "1058400" };
+    const hungry = /Hungry Caterpillar/.test(book.name);
+    const kangaroo = /Kangaroo/.test(book.name);
+    const wheels = /Wheels On The Bus/.test(book.name);
+    const eggs = /Green Eggs/.test(book.name);
+    const audios = hungry
+      ? [
+          { id: `mockwma-${book.id}`, name: "好餓的毛毛蟲 中文.wma", mimeType: "audio/x-ms-wma", size: "800000" },
+          { id: `mockaudio-${book.id}`, name: "好餓的毛毛蟲 中文.mp3", mimeType: "audio/mpeg", size: "900000" },
+        ]
+      : kangaroo
+        ? [{ id: `mockwma-${book.id}`, name: "袋鼠媽媽.wma", mimeType: "audio/x-ms-wma", size: "800000" }]
+        : wheels
+          ? [
+              wav,
+              { id: `mockwma-${book.id}`, name: "If You Take A Mouse To School.wma", mimeType: "audio/x-ms-wma", size: "800000" },
+              { id: `mockaudio-mouse-${book.id}`, name: "If You Take A Mouse To School（可播放）.mp4", mimeType: "audio/mp4", size: "900000" },
+            ]
+          : /Brown Bear/.test(book.name)
+            ? [wav, { id: `mockwma-${book.id}`, name: "Brown Bear 合唱.wma", mimeType: "audio/x-ms-wma", size: "800000" }]
+            : [wav];
     const sheet = { id: `mocksheet-${book.id}`, name: `${title} worksheet.pdf`, mimeType: "application/pdf", size: "20000" };
-    const video = { id: `mockvideo-${book.id}`, name: `${title}.mp4`, mimeType: "video/mp4", size: "114596" };
+    const videos = eggs
+      ? [
+          { id: `mockflv-${book.id}`, name: "Green Eggs And Ham.mp4", mimeType: "video/x-flv", size: "500000" },
+          { id: `mockvideo-${book.id}`, name: "Green Eggs And Ham（可播放）.mp4", mimeType: "video/mp4", size: "114596" },
+          { id: `mockmpg-${book.id}`, name: "Green Eggs And Ham film.mpg", mimeType: "video/mpeg", size: "8000000" },
+        ]
+      : [{ id: `mockvideo-${book.id}`, name: `${title}.mp4`, mimeType: "video/mp4", size: "114596" }];
     if (direct) {
-      tree.set(book.id, intro ? [audio, video] : [pdf, audio, sheet, video]);
+      tree.set(book.id, intro ? [...audios, ...videos] : [pdf, ...audios, sheet, ...videos]);
       return;
     }
     const folders = [
@@ -144,12 +167,9 @@ function sampleTree(): Map<string, DriveFile[]> {
     if (!intro) folders.unshift({ id: `f01-${book.id}`, name: "01 繪本", mimeType: FOLDER });
     tree.set(book.id, folders);
     if (!intro) tree.set(`f01-${book.id}`, [pdf]);
-    const audios = /Brown Bear/.test(book.name)
-      ? [audio, { id: `mockwma-${book.id}`, name: "Brown Bear 合唱.wma", mimeType: "audio/x-ms-wma", size: "800000" }]
-      : [audio];
     tree.set(`f02-${book.id}`, audios);
     tree.set(`f03-${book.id}`, [sheet]);
-    tree.set(`f04-${book.id}`, [video]);
+    tree.set(`f04-${book.id}`, videos);
   };
   tree.set(
     SHELVES[0].rootId,
