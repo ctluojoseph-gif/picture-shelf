@@ -1,3 +1,5 @@
+import { playableAudios } from "@/lib/playback";
+
 export type ShelfId = "liao" | "more";
 
 export type PresentedFile = {
@@ -63,14 +65,14 @@ export type Track = {
 
 export function buildQueue(books: PresentedBook[], progress: Record<string, Progress>, shelfId: ShelfId): Track[] {
   return books
-    .filter((book) => book.shelfId === shelfId && book.audios.length > 0)
+    .filter((book) => book.shelfId === shelfId && playableAudios(book.audios).length > 0)
     .sort((a, b) => a.order - b.order)
     .flatMap((book) =>
-      book.audios.map((audio, index) => ({
+      playableAudios(book.audios).map((audio, index) => ({
         bookId: book.id,
         fileId: audio.id,
         title: book.title,
-        subtitle: book.audios.length > 1 ? audio.name : "",
+        subtitle: playableAudios(book.audios).length > 1 ? audio.name : "",
         src: audio.url,
         coverUrl: book.coverUrl ?? "",
         order: book.order,

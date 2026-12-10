@@ -414,10 +414,24 @@ html[data-player="on"] .reader:-webkit-full-screen {
   border: 0;
   background: rgba(255, 248, 238, 0.8);
   border-radius: 16px;
-  padding: 8px;
+  padding: 4px 10px;
+  min-height: 64px;
+  max-height: 72px;
+  overflow: hidden;
 }
 .playlist button.on { outline: 3px solid var(--clay); }
-.playlist img { width: 48px; height: 64px; object-fit: cover; border-radius: 6px; }
+.playlist button > span { min-width: 0; }
+.playlist button strong, .playlist button small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.playlist img,
+.playlist .playlist-cover,
+.playlist .cover-fallback {
+  width: 48px;
+  height: 64px;
+  flex: 0 0 48px;
+  aspect-ratio: auto;
+  object-fit: cover;
+  border-radius: 6px;
+}
 .tune { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .tune span { display: block; font-size: 0.85rem; color: var(--ink-soft); margin-bottom: 4px; }
 
@@ -481,6 +495,9 @@ html[data-player="on"] .reader:-webkit-full-screen {
 }
 .card h2, .card h3 { font-family: var(--serif); margin: 0 0 8px; }
 .card ol { padding-left: 1.2rem; line-height: 1.6; }
+.diag-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.diag-list li { display: flex; flex-direction: column; gap: 2px; }
+.diag-list span { color: var(--ink-soft); }
 .card code, .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.92em;

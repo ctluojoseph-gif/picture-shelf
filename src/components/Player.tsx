@@ -42,6 +42,13 @@ type Api = Snapshot & {
 
 const PlayerContext = createContext<Api | null>(null);
 
+function startPlayback(audio: HTMLAudioElement) {
+  void audio.play().catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    throw error;
+  });
+}
+
 export function usePlayer(): Api {
   const value = useContext(PlayerContext);
   if (!value) throw new Error("player missing");
@@ -87,6 +94,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     mediaError: "",
   });
   const mediaErrorRef = useRef("");
+  const [coverTick, setCoverTick] = useState(0);
+  useEffect(() => subscribeCovers(() => setCoverTick((value) => value + 1)), []);
   const blobTried = useRef(new Set<string>());
 
   const publish = () => {
@@ -150,7 +159,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.currentTime = 0;
       countListen.current = true;
     }
-    void audio.play();
+    startPlayback(audio);
     publish();
   };
 
@@ -181,7 +190,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (repeatRef.current === "one") {
         audio.currentTime = 0;
         countListen.current = true;
-        void audio.play();
+        startPlayback(audio);
         return;
       }
       if (index + 1 < queue.length) {
@@ -237,7 +246,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             const seek = () => {
               if (startAt > 1) node.currentTime = startAt;
               node.removeEventListener("loadedmetadata", seek);
-              void node.play();
+              startPlayback(node);
             };
             node.addEventListener("loadedmetadata", seek);
             setMediaError("");
@@ -269,16 +278,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const track = snap.track;
     const audio = audioRef.current;
     if (!track || !audio || !("mediaSession" in navigator)) return;
-    const art = track.coverUrl ? new URL(track.coverUrl, window.location.origin).toString() : "";
+    const art = coverForBook(track.bookId) || (track.coverUrl ? new URL(track.coverUrl, window.location.origin).toString() : "");
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: "繪本書架",
       album: track.subtitle || "朗讀",
-      artwork: art ? [{ src: art, sizes: "900x1200", type: "image/png" }] : [],
+      artwork: art ? [{ src: art, sizes: "240x320", type: art.startsWith("blob:") ? "image/jpeg" : "image/png" }] : [],
     });
     navigator.mediaSession.playbackState = snap.playing ? "playing" : "paused";
     const actions: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
-      ["play", () => void audio.play()],
+      ["play", () => startPlayback(audio)],
       ["pause", () => audio.pause()],
       ["previoustrack", () => apiRef.current.prev()],
       ["nexttrack", () => apiRef.current.next()],
@@ -303,7 +312,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         /* ignore invalid position */
       }
     }
-  }, [snap.track, snap.playing, snap.current]);
+  }, [snap.track, snap.playing, snap.current, coverTick]);
 
   const apiRef = useRef<Api>(null as unknown as Api);
   const api = useMemo<Api>(() => {
@@ -317,7 +326,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const audio = audioRef.current;
         if (!track || !audio) return;
         if (audio.dataset.fileId === track.fileId) {
-          void audio.play();
+          startPlayback(audio);
           publish();
           return;
         }
@@ -326,7 +335,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       toggle: () => {
         const audio = audioRef.current;
         if (!audio) return;
-        if (audio.paused) void audio.play();
+        if (audio.paused) startPlayback(audio);
         else audio.pause();
       },
       pause: () => audioRef.current?.pause(),

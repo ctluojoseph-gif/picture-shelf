@@ -8,6 +8,7 @@ import { useKid } from "./kid";
 import { CoverImage } from "./CoverImage";
 import { useShelf } from "./session";
 import { buildQueue, hasActivity, type PresentedBook, type Progress } from "./model";
+import { playableAudios } from "@/lib/playback";
 
 export function ShelfApp() {
   const shelf = useShelf();
@@ -29,7 +30,7 @@ export function ShelfApp() {
   }, [data, query, filter, sort, progress]);
 
   function play(book: PresentedBook) {
-    if (!data || book.audios.length === 0) return;
+    if (!data || playableAudios(book.audios).length === 0) return;
     const shelfBooks = data.shelves.find((shelf) => shelf.id === book.shelfId)?.books ?? [];
     player.playQueue(buildQueue(shelfBooks, progress, book.shelfId), book.id, "listen");
     if (kid) router.push(`/listen/${encodeURIComponent(book.id)}`);
@@ -149,7 +150,7 @@ function Card({
 }) {
   const router = useRouter();
   const bits = [
-    book.audios.length ? "有朗讀" : "",
+    playableAudios(book.audios).length ? "有朗讀" : book.audios.length ? "音檔無法播放" : "",
     book.videos.length ? "有影片" : "",
     book.worksheets.length ? "有學習單" : "",
   ].filter(Boolean);
@@ -164,7 +165,7 @@ function Card({
       <button className={`heart ${progress?.favorite ? "on" : ""}`} onClick={() => onFavorite(book)} aria-label={progress?.favorite ? "取消收藏" : "收藏"}>
         {progress?.favorite ? "♥" : "♡"}
       </button>
-      <button className="play-fab" onClick={() => onPlay(book)} disabled={book.audios.length === 0} aria-label={`聽 ${book.title}`}>
+      <button className="play-fab" onClick={() => onPlay(book)} disabled={playableAudios(book.audios).length === 0} aria-label={`聽 ${book.title}`}>
         {kid ? "聽" : "▶"}
       </button>
       </div>

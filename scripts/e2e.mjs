@@ -280,7 +280,47 @@ async function runChromium() {
   await page.getByRole("heading", { name: "第一次使用：建立 Google 登入" }).waitFor();
   check((await page.locator("body").innerText()).includes("https://ctluojoseph-gif.github.io"), "settings show javascript origin");
   check((await page.locator("body").innerText()).includes("ctluo.joseph@gmail.com"), "settings name the test user");
-  await shot(page, "settings-laptop");
+  const diag = await page.locator(".diag-list").innerText();
+  check(diag.includes("013") && diag.includes("好餓的毛毛蟲 中文.wma"), "settings lists the wma-only book");
+  check(!diag.includes("Brown Bear"), "a book with a playable track stays off the unsupported list");
+  await page.locator(".diag-list").scrollIntoViewIfNeeded();
+  await shot(page, "settings-diagnostics");
+  await page.locator("a.brand").click();
+  await page.getByRole("button", { name: "打開 My Very First Mother Goose" }).click();
+  await page.locator("button.mode.listen").click();
+  if ((await page.locator(".big-play").innerText()).includes("播放")) await page.locator(".big-play").click();
+  await page.waitForFunction(() => (document.querySelector("audio")?.currentTime || 0) > 0.2);
+  const gooseCover = await page.locator(".cover-hero").evaluate((img) => img.getAttribute("src"));
+  const row = page.locator(".playlist button").first();
+  const rowHeight = await row.evaluate((el) => el.getBoundingClientRect().height);
+  check(rowHeight >= 48 && rowHeight <= 80, `playlist row height ${rowHeight}`);
+  await page.getByRole("button", { name: /Brown Bear, Brown Bear/ }).click();
+  await page.getByRole("heading", { name: "Brown Bear, Brown Bear, What Do You See" }).waitFor();
+  await page.waitForFunction((prev) => {
+    const img = document.querySelector(".cover-hero");
+    return Boolean(img && img.getAttribute("src") && img.getAttribute("src") !== prev);
+  }, gooseCover);
+  check(true, "listen cover follows the current book");
+  await page.waitForFunction(() => {
+    const cover = document.querySelector(".cover-hero")?.getAttribute("src") || "";
+    const art = navigator.mediaSession?.metadata?.artwork?.[0]?.src || "";
+    return Boolean(cover) && art === cover;
+  });
+  check(true, "media session artwork follows the current book");
+  await page.getByText("這個檔案是 WMA 格式，瀏覽器無法播放").first().waitFor();
+  const preferred = await page.locator("audio").evaluate((audio) => audio.currentSrc || audio.src);
+  check(preferred.includes("/media/mockaudio-") && !preferred.includes("mockwma-"), `playable format is used first ${preferred}`);
+  await page.getByRole("button", { name: /Very Hungry Caterpillar/ }).click();
+  await page.getByRole("alert").filter({ hasText: "這個檔案是 WMA 格式，瀏覽器無法播放" }).first().waitFor();
+  await page.getByRole("heading", { name: "Brown Bear, Brown Bear, What Do You See" }).waitFor();
+  const still = await page.locator("audio").evaluate((audio) => audio.currentSrc || audio.src);
+  check(still.includes("/media/mockaudio-") && !still.includes("mockwma-"), `wma was not played ${still}`);
+  await page.getByRole("button", { name: /Ten Fat Sausages/ }).click();
+  await page.getByRole("heading", { name: "Ten Fat Sausages" }).waitFor();
+  await page.getByRole("button", { name: "下一本" }).click();
+  await page.getByRole("heading", { name: "Today is Monday" }).waitFor();
+  check(true, "auto-advance skips the wma-only book");
+  await shot(page, "listen-playlist-laptop");
 
   await page.goto(`${base}/book/${tractor.id}/`, { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "Tremendous tractors" }).waitFor();
@@ -320,8 +360,8 @@ async function runWebkit() {
     await shot(page, "listen-webkit-ipad");
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    if (crashed || message.includes("closed")) {
-      console.log("limitation: this Playwright WebKit build has no media codecs and exits when audio starts. Chrome played the same file.");
+    if (crashed || message.includes("closed") || message.includes("Timeout")) {
+      console.log("limitation: this Playwright WebKit build has no media codecs, so audio does not advance. Chrome played the same file.");
     } else {
       failures.push(`webkit audio: ${message}`);
     }

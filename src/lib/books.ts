@@ -61,8 +61,8 @@ export function roleFromFolderName(name: string): Role | null {
 
 export function classifyFile(name: string, mimeType: string, folderRole: Role | null): Role {
   const mime = (mimeType || "").toLowerCase();
-  if (mime.startsWith("video/") || /\.(mp4|m4v|mov|webm)$/i.test(name)) return "video";
-  if (mime.startsWith("audio/") || /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(name)) return "audio";
+  if (mime.startsWith("video/") || /\.(mp4|m4v|mov|webm|wmv|avi|flv|rm|rmvb)$/i.test(name)) return "video";
+  if (mime.startsWith("audio/") || /\.(mp3|m4a|m4b|wav|aac|ogg|opus|flac|wma|ra|ram|asf|aiff|aif|mid|midi)$/i.test(name)) return "audio";
   const pdf = mime === "application/pdf" || mime === "application/x-pdf" || /\.pdf$/i.test(name);
   if (pdf) {
     if (WORKSHEET.test(name) || folderRole === "worksheet") return "worksheet";

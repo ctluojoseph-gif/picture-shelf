@@ -3,10 +3,16 @@
 import Link from "./Link";
 import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_PLACEHOLDER, JAVASCRIPT_ORIGIN, clientIdReady } from "@/lib/config";
 import { useShelf } from "./session";
+import { unsupportedOnly } from "@/lib/playback";
 
 export function SettingsScreen() {
   const shelf = useShelf();
   const ready = clientIdReady();
+  const unsupported = (shelf.home?.shelves ?? []).flatMap((shelfItem) =>
+    shelfItem.books
+      .map((book) => ({ book, files: unsupportedOnly(book.audios, book.videos) }))
+      .filter((item) => item.files.length > 0),
+  );
   return (
     <main className="page settings">
       <header className="topbar">
@@ -66,6 +72,21 @@ export function SettingsScreen() {
       <section className="card">
         <h2>音檔和影片</h2>
         <p>朗讀和影片由瀏覽器直接跟 Google 一段一段讀取，不會先把整部影片下載進這個網頁。若某部影片在 iPad 上播不起來，會改顯示 Google 的預覽畫面。</p>
+      </section>
+
+      <section className="card">
+        <h2>播不了的檔案</h2>
+        <p>下面只列出音檔或影片全部都是瀏覽器不支援的格式的書。可以截圖這一段。</p>
+        {unsupported.length === 0 ? <p>目前沒有這種書。</p> : (
+          <ul className="diag-list">
+            {unsupported.map(({ book, files }) => (
+              <li key={book.id}>
+                <strong>{book.label} {book.title}</strong>
+                <span>{files.map((file) => file.name).join("、")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="card">
