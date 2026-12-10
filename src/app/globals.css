@@ -499,7 +499,7 @@ html.kid .brand h1 { font-size: 2rem; }
   padding: 24px;
 }
 .signin .card { width: min(560px, 100%); text-align: center; }
-.signin .mark { margin: 0 auto 12px; }
+.signin .mark { display: block; margin: 0 auto 16px; }
 .signin h1 { font-family: var(--serif); font-size: clamp(2.4rem, 6vw, 3.4rem); margin: 8px 0; }
 .signin p { font-size: 1.15rem; line-height: 1.6; }
 .big-start { font-size: 1.35rem; min-height: 64px; padding: 14px 28px; margin: 8px 0 12px; }
